@@ -1,0 +1,180 @@
+# Production deployment on one or more servers (docker compose).
+#
+#   cp deploy/.env.production.example deploy/.env.production   # fill in every value
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production run --rm models   # once
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production up -d --build
+#
+# Network layout: only Caddy publishes ports (80/443, automatic HTTPS certificates).
+# The API, workers, Redis, object storage and the AI model sit on a private network
+# with no published ports, so client data and the model are unreachable from the
+# internet. PostgreSQL is a managed service (DATABASE_URL), which provides backups.
+#
+# Every ${VAR:?...} below must be set: compose refuses to start otherwise, and the
+# application itself refuses insecure production settings (app/core/config.py).
+
+x-backend-env: &backend_env
+  ENVIRONMENT: production
+  DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL (postgresql+asyncpg://...)}
+  DATABASE_SYNC_URL: ${DATABASE_SYNC_URL:?set DATABASE_SYNC_URL (postgresql+psycopg2://...)}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
+  CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+  CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/2
+  INLINE_AUDIT_EXECUTION: "false"
+  STORAGE_BACKEND: minio
+  S3_ENDPOINT: ${S3_ENDPOINT:-minio:9000}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+  S3_BUCKET: ${S3_BUCKET:-axiom-documents}
+  S3_SECURE: ${S3_SECURE:-false}
+  OLLAMA_BASE_URL: http://ollama:11434
+  OLLAMA_LLM_MODEL: ${OLLAMA_LLM_MODEL:-llama3.1}
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY}
+  DATA_ENCRYPTION_KEYS: ${DATA_ENCRYPTION_KEYS:?set DATA_ENCRYPTION_KEYS}
+  DECRYPT_WITH_DERIVED_KEY: "false"
+  AUDIT_LOG_HMAC_KEY: ${AUDIT_LOG_HMAC_KEY:?set AUDIT_LOG_HMAC_KEY}
+  SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:?set SMTP_FROM}
+  APP_PUBLIC_URL: https://${APP_DOMAIN:?set APP_DOMAIN}
+  CORS_ORIGINS: https://${APP_DOMAIN}
+  SUPABASE_URL: ${SUPABASE_URL:-}
+  SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+  POSTMARK_INBOUND_ADDRESS: ${POSTMARK_INBOUND_ADDRESS:-}
+  POSTMARK_WEBHOOK_PASSWORD: ${POSTMARK_WEBHOOK_PASSWORD:-}
+  VECTOR_STORE_DIR: /srv/storage/vector_store
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [frontend, api]
+    networks: [edge]
+
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+    restart: unless-stopped
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    networks: [edge, private]
+
+  # Runs the schema migration once, before the API and workers start.
+  migrate:
+    build: ../backend
+    command: python scripts/init_db.py
+    environment: *backend_env
+    networks: [edge, private]  # edge: outbound to the managed database
+    restart: "no"
+
+  api:
+    build: ../backend
+    # --forwarded-allow-ips: take the visitor's address from Caddy's X-Forwarded-For header, so
+    # per-address rate limits and login lockout see real visitors rather than Caddy. Safe because
+    # this port is not published: only Caddy can reach it, and Caddy discards any client-sent copy.
+    command: gunicorn app.main:app -k uvicorn.workers.UvicornWorker -w ${API_WORKERS:-4} -b 0.0.0.0:8000 --timeout 120 --forwarded-allow-ips=*
+    restart: unless-stopped
+    environment: *backend_env
+    volumes: [vectorstore:/srv/storage]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks: [edge, private]
+
+  # Audits run here. Scale with: --scale worker=3. Audits of one workspace still run
+  # one at a time (PostgreSQL advisory lock), different workspaces run in parallel.
+  worker:
+    build: ../backend
+    command: celery -A app.workers.celery_app:celery_app worker --loglevel=INFO --concurrency=${WORKER_CONCURRENCY:-4}
+    restart: unless-stopped
+    environment: *backend_env
+    volumes: [vectorstore:/srv/storage]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    # edge gives outbound access (managed database, email); no ports are published.
+    networks: [edge, private]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [private]
+
+  # S3-compatible object storage for invoices (files are encrypted by the app before
+  # they reach it). To use a managed bucket instead (AWS S3, Cloudflare R2, Backblaze
+  # B2), set S3_ENDPOINT / S3_SECURE=true and remove this service.
+  minio:
+    image: minio/minio
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+    volumes: [miniodata:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [private]
+
+  # The AI model. No published port: only the API and workers can reach it, and
+  # invoice text never leaves this private network. Needs a GPU server for good speed;
+  # remove the deploy block on a CPU-only machine (slower, still works).
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    volumes: [ollamadata:/root/.ollama]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks: [private]
+
+  # One-off model download (the running model has no internet access by design).
+  # Run with `run --rm models`; it fills the shared volume and exits.
+  models:
+    image: ollama/ollama
+    profiles: [setup]
+    entrypoint: ["sh", "-c", "ollama serve & sleep 5 && ollama pull ${OLLAMA_LLM_MODEL:-llama3.1} && ollama pull bge-m3"]
+    volumes: [ollamadata:/root/.ollama]
+    networks: [edge]
+
+networks:
+  edge:
+  private:
+    internal: true  # no route to or from the internet
+
+volumes:
+  caddydata:
+  redisdata:
+  miniodata:
+  ollamadata:
+  vectorstore:

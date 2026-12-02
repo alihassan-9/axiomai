@@ -1,17 +1,18 @@
-"""API 5 — Analytics & Reporting (/api/v1/reports)."""
+"""API 5: Analytics & Reporting (/api/v1/reports)."""
 import csv
 import io
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.deps import CurrentUser, get_current_user
 from app.models import Audit, AuditStatus, Document, DocumentStatus, Violation
 from app.schemas import SummaryReport, TrendPoint
+from app.services.report_queries import latest_completed_audit_ids
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -28,7 +29,7 @@ async def summary(user: CurrentUser = Depends(get_current_user),
     violations = (await db.execute(select(func.count(Violation.id)).where(
         Violation.org_id == org))).scalar_one()
     savings = (await db.execute(select(func.coalesce(func.sum(Audit.savings_amount), 0.0)).where(
-        Audit.org_id == org, Audit.status == AuditStatus.completed))).scalar_one()
+        Audit.id.in_(latest_completed_audit_ids(org))))).scalar_one()
     documents = (await db.execute(select(func.count(Document.id)).where(
         Document.org_id == org, Document.status != DocumentStatus.deleted))).scalar_one()
     clean = (await db.execute(
@@ -48,8 +49,11 @@ async def trends(days: int = 30, user: CurrentUser = Depends(get_current_user),
     """Daily audit/violation/savings counts for the last N days."""
     since = datetime.now(timezone.utc) - timedelta(days=min(days, 365))
     audit_rows = (await db.execute(
+        # Savings counted from each document's latest completed audit only.
         select(func.date(Audit.created_at), func.count(Audit.id),
-               func.coalesce(func.sum(Audit.savings_amount), 0.0))
+               func.coalesce(func.sum(case(
+                   (Audit.id.in_(latest_completed_audit_ids(user.org_id)), Audit.savings_amount),
+                   else_=0.0)), 0.0))
         .where(Audit.org_id == user.org_id, Audit.created_at >= since)
         .group_by(func.date(Audit.created_at)))).all()
     violation_rows = (await db.execute(
@@ -67,8 +71,7 @@ async def savings(user: CurrentUser = Depends(get_current_user),
                   db: AsyncSession = Depends(get_db)):
     rows = (await db.execute(
         select(Audit.id, Audit.doc_id, Audit.savings_amount, Audit.completed_at)
-        .where(Audit.org_id == user.org_id, Audit.status == AuditStatus.completed,
-               Audit.savings_amount > 0)
+        .where(Audit.id.in_(latest_completed_audit_ids(user.org_id)), Audit.savings_amount > 0)
         .order_by(Audit.savings_amount.desc()).limit(100))).all()
     total = sum(r.savings_amount for r in rows)
     return {"total_savings": round(total, 2),
@@ -82,7 +85,7 @@ async def vendor_report(vendor_name: str, user: CurrentUser = Depends(get_curren
                         db: AsyncSession = Depends(get_db)):
     """Audit history for a vendor (matched against extracted invoice JSON)."""
     audits = (await db.execute(
-        select(Audit).where(Audit.org_id == user.org_id, Audit.status == AuditStatus.completed)
+        select(Audit).where(Audit.id.in_(latest_completed_audit_ids(user.org_id)))
         .order_by(Audit.created_at.desc()).limit(500))).scalars().all()
     matched = [a for a in audits
                if vendor_name.lower() in str(a.findings_json.get("invoice", {}).get("vendor", "")).lower()]

@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { FileText, Plus, Trash2, Upload } from "lucide-react";
 import { api, apiError } from "@/lib/api";
-import type { Policy, PolicyRule } from "@/lib/types";
+import type { Doc, Policy, PolicyRule } from "@/lib/types";
 import { AppShell, PageHeader } from "@/components/app-shell";
-import { Badge, Button, Card, CardHeader, EmptyState, ErrorNote, Input, Label, Spinner } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, EmptyState, ErrorNote, Input, Label, Spinner, StatusBadge } from "@/components/ui";
 import { Select } from "@/components/select";
 
 const EMPTY_RULE: PolicyRule = {
@@ -26,7 +26,68 @@ const OPERATOR_LABELS: Record<string, string> = {
 };
 const SEVERITIES = ["info", "low", "medium", "high", "critical"] as const;
 
-const FIELD_OPTS = FIELD_OPTIONS.map((f) => ({ value: f, label: f }));
+const FIELD_LABELS: Record<string, string> = {
+  grand_total: "Invoice total", subtotal: "Subtotal", tax_amount: "Tax amount", vendor: "Vendor name",
+  "line_items[].line_total": "Any line total", "line_items[].quantity": "Any line quantity",
+  "line_items[].unit_price": "Any line unit price",
+};
+const FIELD_OPTS = FIELD_OPTIONS.map((f) => ({ value: f, label: FIELD_LABELS[f] ?? f }));
+
+/** "Invoice total is greater than 500 (high)" rather than "grand_total gt 500 → HIGH". */
+function describeRule(r: PolicyRule): string {
+  const value = Array.isArray(r.value) ? r.value.join(", ") : String(r.value);
+  const when = r.when ? ` when ${Object.entries(r.when).map(([k, v]) => `${FIELD_LABELS[k] ?? k} is ${String(v)}`).join(" and ")}` : "";
+  return `${FIELD_LABELS[r.field] ?? r.field} ${OPERATOR_LABELS[r.operator] ?? r.operator} ${value}${when}`;
+}
+
+/** Policy PDFs (for example an expense policy): Axiom reads them and cites them in findings. */
+function PolicyDocuments() {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const docs = useQuery({
+    queryKey: ["documents"],
+    queryFn: async () => (await api.get<Doc[]>("/documents")).data,
+    refetchInterval: (q) => ((q.state.data ?? []).some((d) => d.type === "policy" && d.status === "processing") ? 3000 : false),
+  });
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return api.post("/documents/policy/upload", form, { headers: { "Content-Type": "multipart/form-data" } });
+    },
+    onSuccess: () => { setError(null); void queryClient.invalidateQueries({ queryKey: ["documents"] }); },
+    onError: (e) => setError(apiError(e)),
+  });
+  const policyDocs = (docs.data ?? []).filter((d) => d.type === "policy");
+
+  return (
+    <Card className="mb-6">
+      <CardHeader title="Policy documents"
+        subtitle="Upload your expense or purchasing policy as a PDF. Axiom checks invoices against it and quotes the clause it applies." />
+      <div className="space-y-3 p-5">
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-brand-200 bg-white px-4 py-2.5 text-sm font-medium text-brand-900 shadow-sm transition-colors hover:bg-brand-50">
+          {upload.isPending ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />}
+          {upload.isPending ? "Uploading" : "Upload policy PDF"}
+          <input type="file" accept="application/pdf" className="hidden" disabled={upload.isPending}
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ""; }} />
+        </label>
+        <ErrorNote message={error} />
+        {policyDocs.length > 0 && (
+          <ul className="divide-y divide-brand-100 rounded-xl border border-brand-100">
+            {policyDocs.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                <span className="flex min-w-0 items-center gap-2 text-brand-900">
+                  <FileText className="h-4 w-4 shrink-0 text-brand-400" /><span className="truncate">{d.filename}</span>
+                </span>
+                <StatusBadge status={d.status} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Card>
+  );
+}
 const OPERATOR_OPTS = OPERATORS.map((o) => ({ value: o, label: OPERATOR_LABELS[o] }));
 const SEVERITY_OPTS = SEVERITIES.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }));
 
@@ -38,7 +99,7 @@ function RuleEditor({ rule, onChange, onRemove }: {
   );
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4">
+    <div className="rounded-lg border border-brand-200 bg-brand-50 p-4">
       <div className="grid gap-3 md:grid-cols-4">
         <div>
           <Label>Field</Label>
@@ -124,7 +185,9 @@ export default function CompliancePage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-3xl">
-      <PageHeader title="Policy" accent="Manager" subtitle="Structured compliance rules applied to every audit" />
+      <PageHeader title="Spending" accent="policies" subtitle="Rules Axiom applies to every invoice it checks." />
+
+      <PolicyDocuments />
 
       <Card>
         <CardHeader title="Create policy" subtitle="Rules describe the violation condition" />
@@ -170,17 +233,16 @@ export default function CompliancePage() {
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-semibold">{p.name}</h3>
                     <Badge className={p.is_active
-                      ? "bg-emerald-100 text-emerald-800 border-emerald-200"
-                      : "bg-zinc-100 text-zinc-500 border-zinc-200"}>
+                      ? "bg-accent-100 text-accent-700 border-accent-200"
+                      : "bg-brand-100 text-brand-500 border-brand-200"}>
                       {p.is_active ? "active" : "inactive"}
                     </Badge>
                   </div>
-                  {p.description && <p className="mt-1 text-xs text-zinc-500">{p.description}</p>}
+                  {p.description && <p className="mt-1 text-xs text-brand-500">{p.description}</p>}
                   <div className="mt-3 space-y-1">
                     {p.rule_json.rules?.map((r, i) => (
-                      <div key={i} className="font-mono text-[11px] text-zinc-600">
-                        {r.field} {r.operator} {JSON.stringify(r.value)}
-                        {r.when ? ` when ${JSON.stringify(r.when)}` : ""} → <span className="uppercase">{r.severity}</span>
+                      <div key={i} className="text-sm text-brand-600">
+                        {describeRule(r)} <span className="text-brand-400">({r.severity})</span>
                       </div>
                     ))}
                   </div>
@@ -197,7 +259,7 @@ export default function CompliancePage() {
             </Card>
           ))
         ) : (
-          <Card><EmptyState title="No policies yet" hint="Create structured rules above, or upload policy PDFs in the Upload Center for RAG" /></Card>
+          <Card><EmptyState title="No spending rules yet" hint="Create a rule above, or upload your policy document." /></Card>
         )}
       </div>
       </div>

@@ -42,7 +42,7 @@ export function useAuditStream(auditId: string, active: boolean) {
           }
         }
       } catch {
-        // stream aborted or network error — polling covers refresh
+        // stream aborted or network error; polling covers refresh
       }
     }
 

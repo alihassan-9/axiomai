@@ -1,4 +1,4 @@
-"""Unit tests — deterministic policy rule engine."""
+"""Unit tests: deterministic policy rule engine."""
 from app.agents.policy_compliance import _evaluate_rule
 
 INVOICE = {

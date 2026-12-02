@@ -3,3 +3,12 @@ target-version = "py311"
 
 [lint]
 select = ["E4", "E7", "E9", "F"]
+
+[lint.per-file-ignores]
+# Reuses the integration fixtures by importing them; pytest injects them by argument name.
+"tests/test_security_hardening.py" = ["F811"]
+"tests/test_conflict_of_interest.py" = ["F811"]
+"tests/test_account_security.py" = ["F811"]
+"tests/test_csv_import.py" = ["F811"]
+"tests/test_workspace_data.py" = ["F811"]
+"tests/test_accuracy.py" = ["F811"]

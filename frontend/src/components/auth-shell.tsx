@@ -2,36 +2,33 @@
 
 import Link from "next/link";
 import {
-  ArrowRight, Box, Frame, Hexagon, Image as ImageIcon, Layers, Palette, Pencil,
-  PenTool, Pipette, Ruler, Sparkles, Square, Triangle, Type,
+  ArrowRight, BadgeCheck, Banknote, Calculator, Coins, FileCheck2, FileText, Landmark, Percent, Receipt,
+  ScanSearch, ShieldCheck, Sparkles, Wallet,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
 
-// Decorative icons scattered behind the card (design-tool motif, low opacity).
+// Decorative finance icons scattered behind the card (low opacity).
 const FLOATERS: { Icon: React.ElementType; className: string; size: number }[] = [
-  { Icon: Layers, className: "left-[8%] top-[14%]", size: 26 },
-  { Icon: Pencil, className: "left-[22%] top-[20%] -rotate-12", size: 18 },
-  { Icon: ImageIcon, className: "left-[60%] top-[9%]", size: 24 },
-  { Icon: Palette, className: "right-[10%] top-[18%]", size: 26 },
-  { Icon: Ruler, className: "left-[5%] top-[40%] -rotate-45", size: 22 },
-  { Icon: Square, className: "left-[11%] top-[58%]", size: 18 },
-  { Icon: Frame, className: "left-[19%] top-[76%]", size: 24 },
-  { Icon: Box, className: "left-[9%] top-[90%]", size: 26 },
-  { Icon: Pencil, className: "left-[16%] top-[97%] rotate-12", size: 18 },
-  { Icon: Triangle, className: "left-[36%] top-[95%]", size: 22 },
-  { Icon: Hexagon, className: "left-[14%] top-[114%]", size: 22 },
-  { Icon: PenTool, className: "right-[8%] top-[44%] -rotate-12", size: 22 },
-  { Icon: Pipette, className: "right-[18%] top-[68%]", size: 22 },
-  { Icon: Layers, className: "right-[6%] top-[78%]", size: 26 },
-  { Icon: Pencil, className: "right-[14%] top-[96%] -rotate-45", size: 18 },
-  { Icon: Type, className: "right-[20%] top-[97%]", size: 24 },
+  { Icon: Receipt, className: "left-[8%] top-[14%]", size: 26 },
+  { Icon: Percent, className: "left-[22%] top-[20%] -rotate-12", size: 18 },
+  { Icon: FileText, className: "left-[60%] top-[9%]", size: 24 },
+  { Icon: Landmark, className: "right-[10%] top-[18%]", size: 26 },
+  { Icon: Calculator, className: "left-[5%] top-[40%] -rotate-12", size: 22 },
+  { Icon: Coins, className: "left-[11%] top-[58%]", size: 18 },
+  { Icon: ShieldCheck, className: "left-[19%] top-[76%]", size: 24 },
+  { Icon: Wallet, className: "left-[9%] top-[90%]", size: 26 },
+  { Icon: BadgeCheck, className: "left-[36%] top-[95%]", size: 22 },
+  { Icon: ScanSearch, className: "right-[8%] top-[44%] -rotate-12", size: 22 },
+  { Icon: Banknote, className: "right-[18%] top-[68%]", size: 22 },
+  { Icon: FileCheck2, className: "right-[6%] top-[78%]", size: 26 },
+  { Icon: Receipt, className: "right-[20%] top-[97%] rotate-6", size: 24 },
 ];
 
 const COPY = {
   login: {
     badge: "Welcome back",
     title: ["Pick up exactly", "where you left off."],
-    body: "Log in to your workspace — your invoices, audits and reports are all where you left them.",
+    body: "Log in to your workspace. Your invoices, audits and reports are all where you left them.",
     footPrompt: "Don't have an account?",
     footLink: "Sign up",
     footHref: "/auth/register",
@@ -41,7 +38,7 @@ const COPY = {
   register: {
     badge: "Get started",
     title: ["Start auditing", "in minutes."],
-    body: "Create your workspace — upload an invoice and catch overcharges, tax errors and policy breaches in seconds.",
+    body: "Create your workspace. Upload an invoice and catch overcharges, tax errors and policy breaches in seconds.",
     footPrompt: "Already have an account?",
     footLink: "Log in",
     footHref: "/auth/login",
@@ -61,73 +58,74 @@ export function AuthShell({
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10"
-      style={{ background: "radial-gradient(120% 90% at 50% 0%, #eef0f5 0%, #f5f6f8 45%, #f7f7f6 100%)" }}>
+     >
       {/* floating decorative icons */}
       <div className="pointer-events-none absolute inset-0">
         {FLOATERS.map((f, i) => (
-          <f.Icon key={i} className={`absolute text-brand-300/45 ${f.className}`}
-            style={{ width: f.size, height: f.size }} strokeWidth={1.5} />
+          <f.Icon key={i} className={`float absolute text-brand-300/50 ${f.className}`}
+            style={{ width: f.size, height: f.size, ["--fd" as string]: `${i * 0.4}s` }} strokeWidth={1.5} />
         ))}
       </div>
 
       {/* card */}
-      <div className="relative grid w-full max-w-4xl overflow-hidden rounded-3xl border border-white/60 bg-white shadow-[0_30px_80px_-40px_rgba(36,38,47,0.45)] md:grid-cols-2">
+      <div className="rise relative grid w-full max-w-4xl gap-2 rounded-[34px] border border-black/[0.06] bg-white/80 p-2 shadow-[0_40px_90px_-45px_rgba(22,22,22,0.45)] backdrop-blur-xl md:grid-cols-2">
         {/* left brand panel */}
-        <div className="relative hidden flex-col justify-between bg-gradient-to-br from-brand-700 to-brand-900 p-9 text-white md:flex">
-          <Logo dark priority />
+        <div className="relative hidden flex-col justify-between overflow-hidden rounded-[28px] bg-gradient-to-br from-[#2a2a27] via-[#161616] to-[#0b0b0b] p-9 text-white md:flex">
+          <div aria-hidden className="pointer-events-none absolute inset-0 opacity-60 [background-image:radial-gradient(circle,rgba(198,240,43,0.55)_1.2px,transparent_1.7px)] [background-size:20px_20px] [mask-image:radial-gradient(ellipse_at_85%_15%,#000_10%,transparent_65%)]" />
+          <Logo dark priority className="relative" />
 
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-widest text-white/90">
+          <div className="relative">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-500 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-brand-950">
               <Sparkles className="h-3 w-3" /> {c.badge}
             </span>
-            <h2 className="mt-5 text-3xl font-bold leading-tight tracking-tight">
+            <h2 className="mt-5 text-[2.5rem] font-light leading-[1.05] tracking-[-0.035em]">
               {c.title[0]}
               <br />
-              <span className="font-serif text-4xl font-normal italic text-white/70">{c.title[1]}</span>
+              <span className="text-accent-400">{c.title[1]}</span>
             </h2>
-            <p className="mt-4 max-w-xs text-sm leading-relaxed text-white/60">{c.body}</p>
+            <p className="mt-5 max-w-xs text-[15px] leading-relaxed text-white/85">{c.body}</p>
           </div>
 
-          <p className="text-sm text-white/60">
+          <p className="relative text-sm text-white/80">
             {c.footPrompt}{" "}
-            <Link href={c.footHref} className="font-semibold text-white hover:underline">{c.footLink}</Link>
+            <Link href={c.footHref} className="font-semibold text-accent-400 hover:underline">{c.footLink}</Link>
           </p>
         </div>
 
         {/* right form panel */}
-        <div className="bg-white p-8 sm:p-10">
+        <div className="rounded-[28px] bg-white p-8 sm:p-10">
           {/* tabs */}
-          <div className="inline-flex rounded-full bg-zinc-100 p-1 text-sm">
+          <div className="inline-flex rounded-2xl bg-brand-100/80 p-1 text-sm">
             <Link href="/auth/login"
-              className={`rounded-full px-5 py-1.5 font-medium transition-colors ${mode === "login" ? "bg-white text-brand-900 shadow-sm" : "text-zinc-500 hover:text-zinc-700"}`}>
+              className={`rounded-xl px-5 py-2 font-medium transition-all duration-300 ${mode === "login" ? "bg-white text-accent-600 shadow-sm" : "text-brand-500 hover:text-brand-800"}`}>
               Log in
             </Link>
             <Link href="/auth/register"
-              className={`rounded-full px-5 py-1.5 font-medium transition-colors ${mode === "register" ? "bg-white text-brand-900 shadow-sm" : "text-zinc-500 hover:text-zinc-700"}`}>
+              className={`rounded-xl px-5 py-2 font-medium transition-all duration-300 ${mode === "register" ? "bg-white text-accent-600 shadow-sm" : "text-brand-500 hover:text-brand-800"}`}>
               Sign up
             </Link>
           </div>
 
-          <h1 className="mt-6 text-2xl font-bold tracking-tight text-brand-900">
+          <h1 className="display mt-7 text-[2rem]">
             {c.headingLead}{" "}
-            <span className="font-serif text-[1.2em] font-normal italic text-brand-500">{c.headingAccent}</span>
+            <span className="muted">{c.headingAccent}</span>
           </h1>
 
           <div className="mt-6">{children}</div>
 
-          <div className="my-5 flex items-center gap-3 text-[11px] font-medium uppercase tracking-widest text-zinc-400">
-            <span className="h-px flex-1 bg-zinc-200" /> or <span className="h-px flex-1 bg-zinc-200" />
+          <div className="my-5 flex items-center gap-3 text-xs font-medium uppercase tracking-widest text-brand-400">
+            <span className="h-px flex-1 bg-brand-200" /> or <span className="h-px flex-1 bg-brand-200" />
           </div>
 
           <button type="button" onClick={onGoogle}
-            className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-zinc-200 bg-white py-3 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50">
+            className="flex w-full items-center justify-center gap-2.5 rounded-full border border-brand-200 bg-white py-3 text-sm font-medium text-brand-800 transition-colors hover:border-brand-300 hover:bg-brand-50">
             <GoogleMark /> Continue with Google
           </button>
 
           {/* mobile-only switch (left panel hidden on small screens) */}
-          <p className="mt-6 text-center text-sm text-zinc-500 md:hidden">
+          <p className="mt-6 text-center text-sm text-brand-500 md:hidden">
             {c.footPrompt}{" "}
-            <Link href={c.footHref} className="font-semibold text-brand-700 hover:underline">{c.footLink}</Link>
+            <Link href={c.footHref} className="font-semibold text-accent-600 hover:underline">{c.footLink}</Link>
           </p>
         </div>
       </div>
@@ -139,20 +137,20 @@ export function AuthShell({
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-widest text-zinc-400">{label}</span>
+      <span className="mb-1.5 block text-xs font-medium uppercase tracking-[0.18em] text-brand-400">{label}</span>
       {children}
     </label>
   );
 }
 
 export const fieldClass =
-  "w-full rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-brand-900 " +
-  "placeholder:text-zinc-400 transition-colors focus:border-brand-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-100";
+  "w-full rounded-xl border border-brand-200 bg-brand-50/60 px-4 py-3 text-sm text-brand-900 " +
+  "placeholder:text-brand-400 transition-colors focus:border-accent-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-accent-100";
 
 export function SubmitButton({ busy, idle, busyLabel }: { busy: boolean; idle: string; busyLabel: string }) {
   return (
     <button type="submit" disabled={busy}
-      className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-500 to-brand-700 py-3.5 text-sm font-semibold text-white shadow-lg shadow-brand-700/25 transition-transform hover:scale-[1.01] disabled:opacity-60 disabled:hover:scale-100">
+      className="btn-ember w-full py-3.5 text-sm disabled:opacity-60">
       {busy ? busyLabel : <>{idle} <ArrowRight className="h-4 w-4" /></>}
     </button>
   );

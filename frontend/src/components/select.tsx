@@ -35,13 +35,13 @@ export function Select({ value, onChange, options, className }: {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 text-sm text-brand-900 transition-colors hover:bg-white focus:border-brand-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-100"
+        className="flex w-full items-center justify-between gap-2 rounded-xl border border-brand-200 bg-white px-3.5 py-3 text-sm text-brand-900 transition-colors hover:border-brand-300 focus:border-accent-400 focus:outline-none focus:ring-4 focus:ring-accent-100"
       >
         <span className="truncate">{current?.label ?? "Select"}</span>
-        <ChevronDown className={cn("h-4 w-4 shrink-0 text-zinc-400 transition-transform", open && "rotate-180")} />
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-brand-400 transition-transform duration-300", open && "rotate-180")} />
       </button>
       {open && (
-        <div className="absolute z-30 mt-2 w-full overflow-hidden rounded-2xl border border-zinc-200/70 bg-white p-1.5 shadow-[0_24px_50px_-20px_rgba(20,18,45,0.4)]">
+        <div className="rise absolute z-30 mt-2 w-full overflow-hidden rounded-2xl border border-black/[0.06] bg-white p-1.5 shadow-[0_24px_50px_-20px_rgba(22,22,22,0.4)]">
           {options.map((o) => {
             const selected = o.value === value;
             return (
@@ -51,7 +51,7 @@ export function Select({ value, onChange, options, className }: {
                 onClick={() => { onChange(o.value); setOpen(false); }}
                 className={cn(
                   "flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors",
-                  selected ? "bg-brand-900 font-medium text-white" : "text-zinc-600 hover:bg-zinc-50",
+                  selected ? "bg-accent-50 font-medium text-accent-700" : "text-brand-600 hover:bg-brand-50",
                 )}
               >
                 <span className="truncate">{o.label}</span>

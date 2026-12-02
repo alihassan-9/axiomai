@@ -1,16 +1,16 @@
 """Generate the demo dataset: 10 mock invoices + 2 policy PDFs into ./demo_data.
 
 Invoices:
-  1.  clean_invoice.pdf            — arithmetic correct, policy compliant
-  2.  overcharge_invoice.pdf       — line total inflated by $45.00 (math error)
-  3.  tax_error_invoice.pdf        — tax computed at the wrong rate (+$8.74)
-  4.  policy_violation_invoice.pdf — software purchase over the $500 cap
-  5.  messy_invoice.pdf            — odd layout to exercise the LLM extractor
-  6.  meal_over_cap_invoice.pdf    — meal event over the $400 cap (policy)
-  7.  subtotal_mismatch_invoice.pdf— stated subtotal ≠ Σ line totals (+$50)
-  8.  grandtotal_error_invoice.pdf — grand total ≠ subtotal + tax (+$50, critical)
-  9.  bulk_hardware_invoice.pdf    — hardware over $1,000 needing a PO (policy)
-  10. consulting_invoice.pdf       — large clean invoice, >$2,500 dual-approval (policy)
+  1.  clean_invoice.pdf           : arithmetic correct, policy compliant
+  2.  overcharge_invoice.pdf      : line total inflated by $45.00 (math error)
+  3.  tax_error_invoice.pdf       : tax computed at the wrong rate (+$8.74)
+  4.  policy_violation_invoice.pdf: software purchase over the $500 cap
+  5.  messy_invoice.pdf           : odd layout to exercise the LLM extractor
+  6.  meal_over_cap_invoice.pdf   : meal event over the $400 cap (policy)
+  7.  subtotal_mismatch_invoice.pdf: stated subtotal ≠ Σ line totals (+$50)
+  8.  grandtotal_error_invoice.pdf: grand total ≠ subtotal + tax (+$50, critical)
+  9.  bulk_hardware_invoice.pdf   : hardware over $1,000 needing a PO (policy)
+  10. consulting_invoice.pdf      : large clean invoice, >$2,500 dual-approval (policy)
 
 Run:  python scripts/generate_demo_data.py
 """
@@ -119,7 +119,7 @@ def main() -> None:
     # 3. Tax error: 8% stated, charged ~10.3%
     draw_invoice(os.path.join(OUT_DIR, "tax_error_invoice.pdf"),
                  "Meridian Catering Co", "INV-2026-3300", "2026-05-18",
-                 [Line("Team lunch — quarterly review", "Meals", 1, 380.00, 380.00)],
+                 [Line("Team lunch - quarterly review", "Meals", 1, 380.00, 380.00)],
                  subtotal=380.00, tax_rate=0.08, tax_amount=39.14, grand_total=419.14)
 
     # 4. Policy violation: software line over $500 cap (math is correct)
@@ -135,7 +135,7 @@ def main() -> None:
     text = pdf.beginText(2 * cm, height - 2.5 * cm)
     text.setFont("Helvetica", 10)
     for line in [
-        "GLOBEX CONSULTING GROUP — STATEMENT",
+        "GLOBEX CONSULTING GROUP - STATEMENT",
         "ref / INV-2026-5520     issued 2026-05-27",
         "",
         "services rendered:",
@@ -186,7 +186,7 @@ def main() -> None:
 
     # Policy documents for RAG
     draw_policy(os.path.join(OUT_DIR, "expense_policy.pdf"),
-                "Corporate Expense Policy — 2026",
+                "Corporate Expense Policy - 2026",
                 [
                     "Software purchases must not exceed $500.00 per invoice without prior CFO approval.",
                     "Meal and entertainment expenses are capped at $400.00 per event and require an attendee list.",
@@ -195,7 +195,7 @@ def main() -> None:
                     "Travel reimbursements require itemised receipts; per-diem claims are capped at $75.00 per day.",
                 ])
     draw_policy(os.path.join(OUT_DIR, "vendor_policy.pdf"),
-                "Vendor Management Policy — 2026",
+                "Vendor Management Policy - 2026",
                 [
                     "Approved vendors: Northwind Office Supplies, Apex Industrial Parts, Meridian Catering Co.",
                     "New vendors must complete W-9 onboarding before their first invoice is payable.",

@@ -1,4 +1,4 @@
-"""API 3 — Audit Engine (/api/v1/audit)."""
+"""API 3: Audit Engine (/api/v1/audit)."""
 import asyncio
 import csv
 import io
@@ -21,11 +21,18 @@ from app.services.events import subscribe_progress
 
 router = APIRouter(prefix="/audit", tags=["audit"])
 
+# The event loop keeps only weak references to tasks; hold inline audits here
+# until they finish so they cannot be garbage collected mid-run.
+_inline_tasks: set[asyncio.Task] = set()
 
-def _dispatch(audit_id: str) -> None:
+
+async def dispatch(audit_id: str) -> None:
+    """Start an audit that is already committed (the worker reads it from the database)."""
     if settings.inline_audit_execution:
         from app.services.audit_runner import execute_audit
-        execute_audit(audit_id)
+        task = asyncio.create_task(asyncio.to_thread(execute_audit, audit_id))
+        _inline_tasks.add(task)
+        task.add_done_callback(_inline_tasks.discard)
     else:
         from app.workers.tasks import run_audit_task
         run_audit_task.delay(audit_id)
@@ -41,14 +48,21 @@ async def _create_and_dispatch(doc_id: str, user: CurrentUser, db: AsyncSession,
     if document is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice document not found")
 
-    audit = Audit(org_id=user.org_id, doc_id=doc_id, triggered_by=user.id)
+    audit = await create_audit(db, org_id=user.org_id, doc_id=doc_id, user_id=user.id,
+                               ip=request.client.host if request.client else "")
+    await db.commit()  # audit row must be visible to the worker before dispatch
+    await dispatch(audit.id)
+    return audit
+
+
+async def create_audit(db: AsyncSession, *, org_id: str, doc_id: str, user_id: str | None,
+                       ip: str = "", detail: dict | None = None) -> Audit:
+    """Add a pending audit and its history entry. The caller commits, then calls dispatch."""
+    audit = Audit(org_id=org_id, doc_id=doc_id, triggered_by=user_id)
     db.add(audit)
     await db.flush()
-    await audit_trail.record(db, org_id=user.org_id, user_id=user.id, action="audit.run",
-                             entity="audit", entity_id=audit.id,
-                             ip=request.client.host if request.client else "")
-    await db.commit()  # audit row must be visible to the worker before dispatch
-    _dispatch(audit.id)
+    await audit_trail.record(db, org_id=org_id, user_id=user_id, action="audit.run",
+                             entity="audit", entity_id=audit.id, ip=ip, detail=detail)
     return audit
 
 
@@ -137,17 +151,74 @@ async def export_audit(audit_id: str, format: str = "csv",
     raise HTTPException(status.HTTP_400_BAD_REQUEST, "format must be csv or pdf")
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_safe(value: object) -> object:
+    """Neutralise spreadsheet formulas. Finding text quotes the uploaded document,
+    so a cell like '=HYPERLINK(...)' must be shown as text, never evaluated."""
+    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
+_CSV_COLUMNS = ["code", "category", "kind", "severity", "material", "check", "citation", "expected", "actual",
+                "delta", "amount_at_risk", "amount_at_risk_base", "policy", "source"]
+
+
+def _finding_rows(audit: Audit) -> list[dict]:
+    """Every finding of the audit, in report order, from the persisted result."""
+    data = audit.findings_json or {}
+    rows = []
+    for f in data.get("math_findings", []) + data.get("control_findings", []):
+        rows.append({**f, "source": "symbolic math" if f.get("category") == "math" else "controls"})
+    for f in data.get("policy_findings", []):
+        rows.append({**f, "category": "policy", "check": f.get("message", ""),
+                     "citation": f.get("location", "") + (f" | quote: {f['policy_quote']}" if f.get("policy_quote") else ""),
+                     "policy": f.get("policy_name", ""), "source": f.get("source", "")})
+    return rows
+
+
 def _export_csv(audit: Audit) -> StreamingResponse:
+    data = audit.findings_json or {}
+    invoice = data.get("invoice", {})
+    risk = data.get("risk", {})
+    review = data.get("review", {})
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["category", "severity", "explanation"])
-    for v in audit.violations:
-        writer.writerow([v.category, v.severity.value, v.explanation])
+    for key, value in (("audit_id", audit.id), ("vendor", invoice.get("vendor", "")),
+                       ("invoice_number", invoice.get("invoice_number", "")),
+                       ("invoice_date", (data.get("normalized") or {}).get("invoice_date") or invoice.get("invoice_date", "")),
+                       ("currency", invoice.get("currency", "")), ("grand_total", invoice.get("grand_total")),
+                       ("overall_result", data.get("verification_status", "")),
+                       ("risk_score", risk.get("score", "")), ("materiality", risk.get("materiality", "")),
+                       ("detected_overcharge", audit.savings_amount),
+                       ("review_required", data.get("review_required", False)),
+                       ("review_decision", review.get("decision", "pending" if data.get("review_required") else "")),
+                       ("reviewer", review.get("reviewer_email", "")),
+                       ("orchestration", (data.get("orchestration") or {}).get("engine", ""))):
+        writer.writerow([key, csv_safe(value)])
     writer.writerow([])
-    writer.writerow(["savings_amount", audit.savings_amount])
+    writer.writerow(_CSV_COLUMNS)
+    for f in _finding_rows(audit):
+        writer.writerow([csv_safe(f.get(c, "")) for c in _CSV_COLUMNS])
+    writer.writerow([])
+    writer.writerow(["scope_area", "status", "detail"])
+    for s in data.get("scope", []):
+        writer.writerow([csv_safe(s.get("area", "")), s.get("status", ""), csv_safe(s.get("detail", ""))])
     buffer.seek(0)
     return StreamingResponse(iter([buffer.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": f"attachment; filename=audit-{audit.id}.csv"})
+
+
+# Helvetica in reportlab covers Windows-1252 only; map the report's other symbols.
+_PDF_SYMBOLS = {"Σ": "sum", "Δ": "diff", "×": "x", "≥": ">=", "≤": "<="}
+
+
+def _pdf_text(text: str) -> str:
+    for symbol, replacement in _PDF_SYMBOLS.items():
+        text = text.replace(symbol, replacement)
+    return text.encode("cp1252", "replace").decode("cp1252")
 
 
 def _export_pdf(audit: Audit) -> StreamingResponse:
@@ -157,24 +228,34 @@ def _export_pdf(audit: Audit) -> StreamingResponse:
 
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=A4)
-    width, height = A4
+    _, height = A4
     y = height - 2 * cm
-    pdf.setFont("Helvetica-Bold", 16)
-    pdf.drawString(2 * cm, y, f"Audit Report — {audit.id}")
-    y -= 1 * cm
-    pdf.setFont("Helvetica", 10)
-    for line in (audit.narrative or "No narrative").split("\n"):
-        while line:
-            pdf.drawString(2 * cm, y, line[:95])
-            line = line[95:]
-            y -= 0.5 * cm
-            if y < 2 * cm:
-                pdf.showPage()
-                pdf.setFont("Helvetica", 10)
-                y = height - 2 * cm
-    y -= 0.5 * cm
-    pdf.setFont("Helvetica-Bold", 11)
-    pdf.drawString(2 * cm, y, f"Detected savings: ${audit.savings_amount:.2f}")
+
+    def write(text: str, font: str = "Helvetica", size: int = 9, width: int = 105) -> None:
+        nonlocal y
+        pdf.setFont(font, size)
+        for raw in _pdf_text(text).split("\n"):
+            line = raw or " "
+            while line:
+                if y < 2 * cm:
+                    pdf.showPage()
+                    pdf.setFont(font, size)
+                    y = height - 2 * cm
+                pdf.drawString(2 * cm, y, line[:width])
+                line = line[width:]
+                y -= 0.45 * cm
+
+    write(f"Audit Report: {audit.id}", "Helvetica-Bold", 15, 70)
+    y -= 0.3 * cm
+    write(audit.narrative or "No report text")
+    rows = _finding_rows(audit)
+    if rows:
+        y -= 0.4 * cm
+        write("Findings register", "Helvetica-Bold", 11)
+        for f in rows:
+            material = " MATERIAL" if f.get("material") else ""
+            write(f"[{str(f.get('severity', '')).upper()}{material}] {f.get('code', f.get('category', ''))} "
+                  f"({f.get('source', '')}): {f.get('citation', '')}")
     pdf.save()
     buffer.seek(0)
     return StreamingResponse(buffer, media_type="application/pdf",

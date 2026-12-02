@@ -16,22 +16,60 @@ class RegisterRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    # Capped like the sign-up limit: an unbounded value would make each attempt hash megabytes.
+    password: str = Field(max_length=128)
 
 
 class TokenPair(BaseModel):
-    access_token: str
-    refresh_token: str
+    """A signed-in session, or (mfa_required) the second step of a two-factor sign-in:
+    then both tokens are empty and mfa_token is exchanged at /auth/2fa/verify."""
+    access_token: str = ""
+    refresh_token: str = ""
     token_type: str = "bearer"
+    password_change_required: bool = False
+    mfa_required: bool = False
+    mfa_token: str = ""
+
+
+class MfaVerifyRequest(BaseModel):
+    mfa_token: str = Field(max_length=2048)
+    code: str = Field(min_length=6, max_length=20)  # 6-digit app code or a recovery code
+
+
+class TwoFactorSetupOut(BaseModel):
+    secret: str
+    otpauth_uri: str
+
+
+class TwoFactorCode(BaseModel):
+    code: str = Field(min_length=6, max_length=20)
+
+
+class TwoFactorDisable(BaseModel):
+    password: str = Field(max_length=128)
+    code: str = Field(min_length=6, max_length=20)
+
+
+class RecoveryCodesOut(BaseModel):
+    recovery_codes: list[str]
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(max_length=2048)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str = Field(max_length=2048)
 
 
 class OAuthRequest(BaseModel):
     """A Supabase access token, exchanged for an app token pair."""
-    access_token: str
+    access_token: str = Field(max_length=8192)
 
 
 class UserOut(BaseModel):
@@ -42,12 +80,18 @@ class UserOut(BaseModel):
     full_name: str
     role: str
     is_active: bool
+    must_change_password: bool = False
+    totp_enabled: bool = False
+    # Set only when the request changed the password: other sessions were signed out,
+    # and this is the caller's new session.
+    tokens: TokenPair | None = None
     created_at: datetime
 
 
 class UserUpdate(BaseModel):
     full_name: str | None = Field(default=None, max_length=255)
     password: str | None = Field(default=None, min_length=8, max_length=128)
+    current_password: str | None = Field(default=None, max_length=128)  # required to set a new password
 
 
 # ---------------------------------------------------------------- documents
@@ -221,10 +265,62 @@ class AuditLogOut(BaseModel):
     ip_address: str
     detail: dict[str, Any]
     timestamp: datetime
+    seq: int | None = None
+    prev_hash: str = ""
+    entry_hash: str = ""
+
+
+class AuditChainBreak(BaseModel):
+    seq: int
+    entry_id: str | None
+    reason: str
+
+
+class AuditChainOut(BaseModel):
+    valid: bool
+    entries_checked: int
+    legacy_unchained: int
+    head_seq: int
+    first_break: AuditChainBreak | None
 
 
 class UsageOut(BaseModel):
     documents_uploaded: int
     audits_run: int
     storage_bytes: int
-    plan_tier: str
+    plan_tier: str  # the plan whose limits apply now (an ended trial shows "free")
+    plan_name: str = ""
+    trial_ends_at: str | None = None
+    invoices_this_month: int = 0
+    invoice_limit: int | None = None
+    seats_used: int = 0
+    seat_limit: int | None = None
+    require_2fa: bool = False
+
+
+class SecuritySettingsIn(BaseModel):
+    require_2fa: bool
+
+
+class WorkspaceDeleteRequest(BaseModel):
+    organisation_name: str = Field(max_length=255)
+    password: str = Field(max_length=128)
+    code: str | None = Field(default=None, max_length=20)
+
+
+class InboundEmailOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    sender: str
+    subject: str
+    status: str
+    accepted: int
+    rejected: list[dict[str, str]]
+    audit_ids: list[str]
+    created_at: datetime
+
+
+class EmailIntakeOut(BaseModel):
+    enabled: bool
+    address: str  # empty when email intake is not configured on this server
+    recent: list[InboundEmailOut]
