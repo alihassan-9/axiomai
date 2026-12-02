@@ -14,7 +14,6 @@ Usage:
   python scripts/evaluate_finance.py                  # print results, write docs/evaluation/
   python scripts/evaluate_finance.py --check          # also fail (exit 1) on regression vs eval/baseline.json
   python scripts/evaluate_finance.py --write-baseline # record the current results as the baseline
-  python scripts/evaluate_finance.py --engine adk     # run on Google ADK instead of the sequential loop
 """
 import argparse
 import io
@@ -288,19 +287,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--write-baseline", action="store_true")
-    parser.add_argument("--engine", choices=("sequential", "adk"), default="sequential")
     args = parser.parse_args()
     orchestrator.publish_progress = lambda *a, **k: None  # no event stream during evaluation
-    if args.engine == "sequential":
-        def _no_adk(_state):  # identical results (tests/test_orchestrator.py), much faster
-            raise ImportError("sequential engine selected for evaluation")
-        orchestrator._run_adk = _no_adk
 
     invoices, per_code = evaluate_invoices()
     accounting = evaluate_accounting()
     edges = evaluate_edge_cases()
     summary = summarise(invoices, per_code, accounting, edges)
-    path = write_markdown(summary, invoices, per_code, accounting, edges, args.engine)
+    path = write_markdown(summary, invoices, per_code, accounting, edges, orchestrator.ENGINE)
 
     print(f"Invoice cases fully correct: {summary['invoice_cases_passed']}/{summary['invoice_cases']}")
     print(f"Finding precision {summary['finding_precision']:.2%} | recall {summary['finding_recall']:.2%} | "

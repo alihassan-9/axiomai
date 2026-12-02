@@ -10,5 +10,6 @@
 | [Email provider: Postmark / Resend / Amazon SES] | Password reset emails | Recipient email address | [region] |
 | [Postmark] (only if email intake is used) | Receiving forwarded invoices | Forwarded emails and attachments | [region] |
 | Google (only if a user chooses "Continue with Google") | Sign-in | Name and email address | Global |
+| Paddle.com (only for card payments) | Reseller and Merchant of Record: checkout, card processing, sales tax/VAT, receipts | Admin's name, email, billing address, card details (held by Paddle; Axiom never receives them) | UK / global |
 
 Not a sub-processor: the AI model. It runs on Axiom's own servers; invoice content is not sent to any AI company.

@@ -137,7 +137,7 @@ def test_full_audit_against_master_data_routes_to_review(env):
         assert {"MATH_LINE", "GRN_MISSING"} <= codes          # $45 arithmetic error, no goods receipt
         assert audit.savings_amount == 45.0
         assert data["matched_vendor"] == "Apex Industrial Parts"
-        assert data["orchestration"]["engine"] in ("google-adk", "sequential")
+        assert data["orchestration"]["engine"] == "coordinator"
         assert {s["area"] for s in data["scope"]} >= {"arithmetic", "three_way_match", "vendor", "duplicates"}
         assert db.execute(select(Violation).where(Violation.audit_id == audit_id,
                                                   Violation.category == "matching")).scalars().first()

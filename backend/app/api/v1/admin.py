@@ -9,11 +9,12 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser, require_admin
 from app.core import totp
 from app.core.security import hash_password, verify_password
-from app.models import (Audit, AuditLog, Document, DocumentStatus, Organisation, User, UserRole)
-from app.schemas import (AuditChainOut, AuditLogOut, InviteOut, InviteRequest, RoleUpdateRequest, SecuritySettingsIn,
+from app.models import (ApiKey, Audit, AuditLog, Document, DocumentStatus, Organisation, User, UserRole)
+from app.schemas import (ApiKeyCreated, ApiKeyIn, ApiKeyOut, AuditChainOut, AuditLogOut, InviteOut, InviteRequest,
+                         RoleUpdateRequest, SecuritySettingsIn,
                          UsageOut, UserOut, WorkspaceDeleteRequest)
 from app.services.quota import QuotaExceeded, check_seat, usage_of
-from app.services import audit_trail, workspace_data
+from app.services import api_keys, audit_trail, sample_data, workspace_data
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -84,7 +85,8 @@ async def usage(user: CurrentUser = Depends(require_admin), db: AsyncSession = D
     return UsageOut(documents_uploaded=documents, audits_run=audits, storage_bytes=int(storage_bytes),
                     plan_tier=plan.plan, plan_name=plan.plan_name, trial_ends_at=plan.trial_ends_at,
                     invoices_this_month=plan.invoices_this_month, invoice_limit=plan.invoice_limit,
-                    seats_used=plan.seats_used, seat_limit=plan.seat_limit, require_2fa=org.require_2fa)
+                    seats_used=plan.seats_used, seat_limit=plan.seat_limit, require_2fa=org.require_2fa,
+                    billing_status=org.billing_status or "")
 
 
 @router.put("/security", response_model=UsageOut)
@@ -112,6 +114,66 @@ async def export_workspace(request: Request, user: CurrentUser = Depends(require
                              ip=request.client.host if request.client else "", detail={"bytes": len(content)})
     return Response(content=content, media_type="application/zip",
                     headers={"Content-Disposition": "attachment; filename=axiom-workspace-export.zip"})
+
+
+@router.get("/api-keys", response_model=list[ApiKeyOut])
+async def list_api_keys(user: CurrentUser = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    return (await db.execute(select(ApiKey).where(ApiKey.org_id == user.org_id)
+                             .order_by(ApiKey.created_at.desc()))).scalars().all()
+
+
+@router.post("/api-keys", response_model=ApiKeyCreated, status_code=status.HTTP_201_CREATED)
+async def create_api_key(body: ApiKeyIn, request: Request, user: CurrentUser = Depends(require_admin),
+                         db: AsyncSession = Depends(get_db)):
+    """Create a key for a system (Zapier, Make, n8n, a script). The key is returned once."""
+    active = (await db.execute(select(func.count(ApiKey.id)).where(
+        ApiKey.org_id == user.org_id, ApiKey.revoked_at.is_(None)))).scalar_one()
+    if active >= api_keys.MAX_KEYS_PER_WORKSPACE:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"A workspace can have {api_keys.MAX_KEYS_PER_WORKSPACE} active keys; revoke one first")
+    raw, prefix, digest = api_keys.generate()
+    key = ApiKey(org_id=user.org_id, name=body.name.strip(), prefix=prefix, key_hash=digest,
+                 scopes=sorted(set(body.scopes)), created_by=user.id)
+    db.add(key)
+    await db.flush()
+    await audit_trail.record(db, org_id=user.org_id, user_id=user.id, action="api_key.create", entity="api_key",
+                             entity_id=key.id, ip=request.client.host if request.client else "",
+                             detail={"name": key.name, "prefix": prefix, "scopes": key.scopes})
+    await db.commit()
+    await db.refresh(key)
+    return ApiKeyCreated(**ApiKeyOut.model_validate(key).model_dump(), key=raw)
+
+
+@router.delete("/api-keys/{key_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_api_key(key_id: str, request: Request, user: CurrentUser = Depends(require_admin),
+                         db: AsyncSession = Depends(get_db)):
+    from datetime import UTC, datetime
+    key = (await db.execute(select(ApiKey).where(ApiKey.id == key_id, ApiKey.org_id == user.org_id))
+           ).scalar_one_or_none()
+    if key is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "API key not found")
+    if key.revoked_at is None:
+        key.revoked_at = datetime.now(UTC)
+        await audit_trail.record(db, org_id=user.org_id, user_id=user.id, action="api_key.revoke", entity="api_key",
+                                 entity_id=key.id, ip=request.client.host if request.client else "",
+                                 detail={"name": key.name, "prefix": key.prefix})
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/sample-data", status_code=status.HTTP_202_ACCEPTED)
+async def load_sample_data(request: Request, user: CurrentUser = Depends(require_admin),
+                           db: AsyncSession = Depends(get_db)):
+    """Fill an empty workspace with ten sample invoices and two spending rules, and audit them."""
+    from app.api.v1.audit import dispatch
+    try:
+        audit_ids = await sample_data.load(db, org_id=user.org_id, user_id=user.id,
+                                           ip=request.client.host if request.client else "")
+    except sample_data.WorkspaceNotEmpty as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    await db.commit()  # the audits must be visible to the worker before dispatch
+    for audit_id in audit_ids:
+        await dispatch(audit_id)
+    return {"invoices": len(audit_ids), "audit_ids": audit_ids}
 
 
 @router.post("/workspace/delete", status_code=status.HTTP_204_NO_CONTENT)

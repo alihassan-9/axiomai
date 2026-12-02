@@ -12,6 +12,7 @@ import type { Audit, Policy, ProgressEvent } from "@/lib/types";
 import { useAuditStream } from "@/lib/use-audit-stream";
 import { cn, formatMoney } from "@/lib/utils";
 import { AppShell } from "@/components/app-shell";
+import { RecoveryCard } from "@/components/recovery";
 import { Badge, Button, Card, CardHeader, EmptyState, Spinner, ErrorNote } from "@/components/ui";
 
 const STEPS = [
@@ -193,6 +194,9 @@ function collectIssues(audit: Audit): Issue[] {
   for (const c of f.control_findings ?? []) {
     issues.push({ title: c.check, detail: c.citation, severity: c.severity, kind: c.kind, source: "Checks", code: c.code });
   }
+  for (const c of f.investigation_findings ?? []) {
+    issues.push({ title: c.check, detail: c.citation, severity: c.severity, kind: c.kind, source: "History", code: c.code });
+  }
   for (const p of f.policy_findings ?? []) {
     issues.push({ title: p.policy_name || "Policy rule", detail: p.message, severity: p.severity, kind: "discrepancy",
       source: "Policy", quote: p.policy_quote });
@@ -331,6 +335,45 @@ function ChecksCard({ audit }: { audit: Audit }) {
   );
 }
 
+const AGENT_NAMES: Record<string, string> = {
+  extraction: "Reader", math_audit: "Math", correction: "Correction", controls: "Controls",
+  investigator: "Investigator", policy_check: "Policy", risk: "Risk", report: "Report",
+};
+
+/** Which agent the coordinator ran at each step, why, and what the agents asked each other. */
+function AgentTimeline({ audit }: { audit: Audit }) {
+  const o = audit.findings_json.orchestration;
+  if (!o?.decisions?.length) return null;
+  const notes = audit.findings_json.investigation?.notes ?? [];
+  return (
+    <div className="border-t border-brand-100 px-6 py-4">
+      <div className="text-sm font-medium text-brand-900">How the agents worked on this invoice</div>
+      <ol className="mt-3 space-y-2 text-sm">
+        {o.decisions.map((d) => (
+          <li key={d.step} className="flex gap-3">
+            <span className="w-6 shrink-0 text-right text-brand-400">{d.step}.</span>
+            <span className="w-24 shrink-0 font-medium text-brand-900">{AGENT_NAMES[d.agent] ?? d.agent}</span>
+            <span className="min-w-0 text-brand-600">{d.reason}</span>
+          </li>
+        ))}
+      </ol>
+      {!!o.messages?.length && (
+        <>
+          <div className="mt-4 text-sm font-medium text-brand-900">Requests between agents</div>
+          <ul className="mt-2 space-y-1.5 text-sm text-brand-600">
+            {o.messages.map((m) => (
+              <li key={m.id}>
+                #{m.id} {AGENT_NAMES[m.sender] ?? m.sender} → {AGENT_NAMES[m.to] ?? m.to} ({m.topic}, {m.status}): {m.reason}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {notes.map((n) => <p key={n} className="mt-3 text-sm text-amber-800">{n}</p>)}
+    </div>
+  );
+}
+
 function TechnicalDetails({ audit, issues }: { audit: Audit; issues: Issue[] }) {
   const f = audit.findings_json;
   const duration = audit.started_at && audit.completed_at
@@ -350,6 +393,7 @@ function TechnicalDetails({ audit, issues }: { audit: Audit; issues: Issue[] }) 
         Technical details
         <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
       </summary>
+      <AgentTimeline audit={audit} />
       <dl className="divide-y divide-brand-100 border-t border-brand-100 text-sm">
         {rows.map(([k, v]) => (
           <div key={k} className="flex gap-6 px-6 py-3">
@@ -376,6 +420,7 @@ function Results({ audit }: { audit: Audit }) {
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <div className="space-y-4">
           <IssuesCard issues={issues} activePolicies={policies.isLoading ? 1 : activePolicies} />
+          <RecoveryCard audit={audit} />
           <ChecksCard audit={audit} />
           {audit.narrative && (
             <Card>

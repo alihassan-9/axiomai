@@ -107,6 +107,17 @@ class DocumentOut(BaseModel):
     status: str
     error: str | None = None
     created_at: datetime
+    recovery_status: str = ""
+    recovered_amount: float = 0.0
+    recovery_note: str = ""
+    recovery_updated_at: datetime | None = None
+
+
+class RecoveryIn(BaseModel):
+    """What happened to an overcharge: claimed from the supplier, recovered, or written off."""
+    status: Literal["", "claimed", "recovered", "written_off"]
+    amount: float = Field(default=0.0, ge=0, le=1e12, allow_inf_nan=False)
+    note: str = Field(default="", max_length=1000)
 
 
 class ExtractionOut(BaseModel):
@@ -227,6 +238,14 @@ class SummaryReport(BaseModel):
     compliance_score: float  # 0-100
     total_savings: float
     documents_processed: int
+    # Money recovery funnel (latest audit of each invoice): found -> claimed -> recovered
+    claimed_amount: float = 0.0
+    claimed_invoices: int = 0
+    recovered_amount: float = 0.0
+    recovered_invoices: int = 0
+    written_off_amount: float = 0.0
+    open_amount: float = 0.0  # found, no action recorded yet
+    plan_tier: str = ""
 
 
 class TrendPoint(BaseModel):
@@ -296,6 +315,14 @@ class UsageOut(BaseModel):
     seats_used: int = 0
     seat_limit: int | None = None
     require_2fa: bool = False
+    billing_status: str = ""  # Paddle subscription status, "" when billed manually
+
+
+class BillingConfigOut(BaseModel):
+    enabled: bool
+    environment: str = "sandbox"
+    client_token: str = ""
+    prices: dict[str, str] = {}  # plan -> Paddle price ID
 
 
 class SecuritySettingsIn(BaseModel):
@@ -324,3 +351,23 @@ class EmailIntakeOut(BaseModel):
     enabled: bool
     address: str  # empty when email intake is not configured on this server
     recent: list[InboundEmailOut]
+
+
+class ApiKeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    scopes: list[Literal["invoices:write", "records:write", "audits:read"]] = Field(min_length=1, max_length=3)
+
+
+class ApiKeyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    prefix: str
+    scopes: list[str]
+    created_at: datetime
+    last_used_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class ApiKeyCreated(ApiKeyOut):
+    key: str  # shown once; only its hash is stored

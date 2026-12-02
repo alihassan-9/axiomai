@@ -154,7 +154,8 @@ def persist_result(db: Session, audit: Audit, document: Document, final: dict) -
     ))
     document.status = DocumentStatus.extracted
 
-    for f in final.get("math_findings", []) + final.get("control_findings", []):
+    for f in (final.get("math_findings", []) + final.get("control_findings", [])
+              + final.get("investigation_findings", [])):
         db.add(Violation(
             org_id=audit.org_id, audit_id=audit.id, category=f.get("category", "math"),
             severity=Severity(f.get("severity", "high") if f.get("severity") in _SEVERITIES else "high"),
@@ -186,6 +187,8 @@ def persist_result(db: Session, audit: Audit, document: Document, final: dict) -
         "extraction_confidence": final.get("extraction_confidence", 0.0),
         "math_status": final.get("math_status", ""),
         "control_findings": final.get("control_findings", []),
+        "investigation_findings": final.get("investigation_findings", []),
+        "investigation": final.get("investigation"),
         "scope": final.get("scope", []),
         "normalized": final.get("normalized", {}),
         "matched_vendor": final.get("matched_vendor", ""),

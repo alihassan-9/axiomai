@@ -39,8 +39,6 @@ pytesseract==0.3.10
 Pillow==13.0.0
 
 # Agents - Google Agent Development Kit (orchestration: session/events/state)
-google-adk==0.3.0
-Deprecated==3.0.1  # imported by google-adk 0.3.0 but missing from its declared dependencies
 
 # AI / RAG
 langchain-text-splitters==1.2.0
@@ -48,7 +46,6 @@ faiss-cpu==1.8.0.post1
 httpx==0.28.1
 
 # Symbolic math
-sympy==1.12.1
 
 # Reporting
 reportlab==4.2.2

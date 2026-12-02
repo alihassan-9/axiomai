@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import CurrentUser, get_current_user, require_analyst
 from app.models import Document, DocumentFingerprint, DocumentStatus, DocumentType, Extraction
-from app.schemas import DocumentOut, ExtractionOut
+from app.schemas import DocumentOut, ExtractionOut, RecoveryIn
 from app.services import audit_trail
 from app.services.quota import QuotaExceeded, check_invoice_quota
 from app.services.audit_context import sha256
@@ -191,6 +191,33 @@ async def get_extraction(doc_id: str, user: CurrentUser = Depends(get_current_us
     if extraction is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No extraction yet. Run an audit first")
     return extraction
+
+
+@router.put("/{doc_id}/recovery", response_model=DocumentOut)
+async def update_recovery(doc_id: str, body: RecoveryIn, request: Request,
+                          user: CurrentUser = Depends(require_analyst),
+                          db: AsyncSession = Depends(get_db)):
+    """Record what happened to the money Axiom found on this invoice. Kept on the
+    document, so it survives re-checks, and written to the activity log."""
+    from datetime import UTC, datetime
+
+    document = await _get_owned_document(doc_id, user, db)
+    if document.type != DocumentType.invoice or document.status == DocumentStatus.deleted:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Recovery applies to invoices only")
+    if body.status == "recovered" and body.amount <= 0:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Enter the amount recovered")
+    before = {"status": document.recovery_status, "amount": document.recovered_amount}
+    document.recovery_status = body.status
+    document.recovered_amount = round(body.amount, 2) if body.status == "recovered" else 0.0
+    document.recovery_note = body.note.strip()
+    document.recovery_updated_at = datetime.now(UTC)
+    await audit_trail.record(db, org_id=user.org_id, user_id=user.id, action="recovery.update", entity="document",
+                             entity_id=doc_id, ip=request.client.host if request.client else "",
+                             detail={"before": before, "after": {"status": body.status,
+                                                                 "amount": document.recovered_amount}})
+    await db.commit()
+    await db.refresh(document)
+    return document
 
 
 @router.delete("/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)

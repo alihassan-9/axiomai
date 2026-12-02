@@ -165,27 +165,28 @@ def test_unreachable_model_is_not_retried_on_every_call(monkeypatch):
         attempts.append(1)
         raise httpx.ConnectError("connection refused")
 
-    monkeypatch.setattr(llm.httpx, "post", refuse)
+    monkeypatch.setattr(httpx, "post", refuse)  # llm imports httpx lazily: patch the module itself
     assert llm.generate("a") is None and llm.generate("b") is None and llm.generate_json("c") is None
     assert attempts == [1]
 
 
-def test_document_bytes_stay_out_of_adk_session_state(kriv, monkeypatch):
+def test_only_the_reader_sees_the_document_bytes(kriv, monkeypatch):
     data, text, _ = kriv
-    from google.adk.sessions import InMemorySessionService
-    seen = []
-    original = InMemorySessionService.create_session
+    seen: dict[str, bool] = {}
+    for spec in orchestrator.AGENTS:
+        original = spec.module.run
 
-    def spy(self, **kwargs):
-        seen.append(kwargs["state"][orchestrator._STATE_KEY].get("pdf_bytes"))
-        return original(self, **kwargs)
+        def spy(state, _name=spec.name, _run=original):
+            seen[_name] = dict.__contains__(state, "pdf_bytes")
+            return _run(state)
 
-    monkeypatch.setattr(InMemorySessionService, "create_session", spy)
+        monkeypatch.setattr(spec.module, "run", spy)
     monkeypatch.setattr(orchestrator, "publish_progress", lambda *a, **k: None)
     final = orchestrator.run_pipeline({"audit_id": "t", "org_id": "t", "doc_id": "t", "raw_text": text,
                                        "pdf_bytes": data, "content_type": "application/pdf",
                                        "policies": [], "retries": 0, "context": {}})
-    assert final["orchestration"]["engine"] == "google-adk"
-    assert seen == [None]                    # the session never held the document
-    assert final["pdf_bytes"] == data        # but the stages and the caller still have it
+    assert final["orchestration"]["engine"] == "coordinator"
+    assert seen.pop("extraction") is True    # the reader gets the document
+    assert not any(seen.values())            # no other agent ever holds it
+    assert final["pdf_bytes"] == data        # and the caller still has it
     assert final["verification_status"] == "verified"

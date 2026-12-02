@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
-  Building2, CheckCircle2, KeyRound, LogOut, ShieldCheck, Smartphone, UserRound,
+  Building2, CheckCircle2, KeyRound, LogOut, MonitorSmartphone, ShieldCheck, Smartphone, UserRound,
 } from "lucide-react";
 import { api, apiError, saveTokens } from "@/lib/api";
 import type { User } from "@/lib/types";
@@ -49,7 +49,7 @@ export default function SettingsPage() {
     <AppShell>
       <PageHeader title="Account" accent="settings" subtitle="Your account and workspace preferences" />
 
-      <div className="max-w-3xl space-y-6">
+      <div className="space-y-6">
         {user?.must_change_password && (
           <Card className="border-amber-300 bg-amber-50 p-5 text-sm text-amber-900">
             You signed in with a temporary password. Set a new password below (enter the temporary one as
@@ -58,7 +58,8 @@ export default function SettingsPage() {
         )}
 
         {/* Identity */}
-        <Card className="flex items-center gap-4 p-6">
+        <Card className="flex flex-wrap items-center gap-x-8 gap-y-5 p-6">
+          <div className="flex min-w-0 flex-1 items-center gap-4">
           <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-700 text-xl font-bold text-white shadow-lg shadow-brand-600/25">
             {initials(name)}
           </div>
@@ -69,7 +70,15 @@ export default function SettingsPage() {
               <ShieldCheck className="h-3 w-3" /> {user?.role}
             </span>
           </div>
+          </div>
+          <dl className="grid grid-cols-2 gap-x-10 gap-y-3 text-sm sm:flex sm:gap-x-12">
+            <Fact label="Two-factor" value={user?.totp_enabled ? "On" : "Off"} good={!!user?.totp_enabled} />
+            <Fact label="Role" value={user?.role ?? ""} />
+            <Fact label="Password" value={user?.must_change_password ? "Temporary" : "Set"} good={!user?.must_change_password} />
+          </dl>
         </Card>
+
+        <div className="grid items-stretch gap-6 xl:grid-cols-2">
 
         {/* Profile */}
         <Section icon={UserRound} title="Profile" tint="bg-brand-50/60 text-brand-600">
@@ -119,6 +128,9 @@ export default function SettingsPage() {
             Team members and usage are managed in the Admin panel (admins only).
           </div>
         </Section>
+
+        <SessionsSection />
+        </div>
       </div>
     </AppShell>
   );
@@ -128,15 +140,24 @@ function Section({ icon: Icon, title, tint, children }: {
   icon: React.ElementType; title: string; tint: string; children: React.ReactNode;
 }) {
   return (
-    <Card className="overflow-hidden">
+    <Card className="flex h-full flex-col overflow-hidden">
       <div className="flex items-center gap-2.5 border-b border-brand-100 px-6 py-4">
         <span className={`flex h-8 w-8 items-center justify-center rounded-xl ${tint}`}>
           <Icon className="h-4 w-4" />
         </span>
         <h3 className="text-[15px] font-semibold tracking-tight text-brand-900">{title}</h3>
       </div>
-      <div className="divide-y divide-brand-100">{children}</div>
+      <div className="flex-1 divide-y divide-brand-100">{children}</div>
     </Card>
+  );
+}
+
+function Fact({ label, value, good }: { label: string; value: string; good?: boolean }) {
+  return (
+    <div>
+      <dt className="text-xs text-brand-500">{label}</dt>
+      <dd className={`mt-0.5 font-semibold capitalize ${good === false ? "text-amber-700" : "text-brand-900"}`}>{value}</dd>
+    </div>
   );
 }
 
@@ -157,7 +178,6 @@ function TwoFactorSection({ enabled, onChange }: { enabled: boolean; onChange: (
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [recovery, setRecovery] = useState<string[] | null>(null);
-  const [signedOut, setSignedOut] = useState(false);
 
   const start = useMutation({
     mutationFn: async () => (await api.post<{ secret: string; otpauth_uri: string }>("/auth/2fa/setup")).data,
@@ -171,14 +191,10 @@ function TwoFactorSection({ enabled, onChange }: { enabled: boolean; onChange: (
     mutationFn: async () => api.post("/auth/2fa/disable", { password, code }),
     onSuccess: () => { setPassword(""); setCode(""); setRecovery(null); onChange(); },
   });
-  const everywhere = useMutation({
-    mutationFn: async () => api.post("/auth/logout-everywhere"),
-    onSuccess: () => { setSignedOut(true); saveTokens(null); setTimeout(() => { window.location.href = "/auth/login"; }, 1500); },
-  });
-  const error = start.error ?? enable.error ?? disable.error ?? everywhere.error;
+  const error = start.error ?? enable.error ?? disable.error;
 
   return (
-    <Section icon={Smartphone} title="Security" tint="bg-accent-50 text-accent-600">
+    <Section icon={Smartphone} title="Two-factor sign-in" tint="bg-accent-50 text-accent-600">
       <Row label="Two-factor sign-in"
         desc={enabled ? "On: signing in needs a code from your authenticator app" : "Off: anyone with your password can sign in"}>
         <span className={`rounded-full px-3 py-1 text-xs font-semibold ${enabled ? "bg-accent-50 text-accent-700" : "bg-amber-50 text-amber-700"}`}>
@@ -237,13 +253,32 @@ function TwoFactorSection({ enabled, onChange }: { enabled: boolean; onChange: (
         </div>
       )}
 
+      {error && <div className="px-6 py-4"><ErrorNote message={apiError(error)} /></div>}
+    </Section>
+  );
+}
+
+function SessionsSection() {
+  const [signedOut, setSignedOut] = useState(false);
+  const everywhere = useMutation({
+    mutationFn: async () => api.post("/auth/logout-everywhere"),
+    onSuccess: () => { setSignedOut(true); saveTokens(null); setTimeout(() => { window.location.href = "/auth/login"; }, 1500); },
+  });
+
+  return (
+    <Section icon={MonitorSmartphone} title="Sessions" tint="bg-brand-50/60 text-brand-600">
+      <Row label="This device" desc="You are signed in here now">
+        <span className="rounded-full bg-accent-50 px-3 py-1 text-xs font-semibold text-accent-700">Active</span>
+      </Row>
       <Row label="Sign out everywhere" desc="Ends your sessions on every device, including this one">
         <Button variant="secondary" onClick={() => everywhere.mutate()} disabled={everywhere.isPending || signedOut}>
           <LogOut className="h-4 w-4" /> {signedOut ? "Signed out" : "Sign out everywhere"}
         </Button>
       </Row>
-
-      {error && <div className="px-6 py-4"><ErrorNote message={apiError(error)} /></div>}
+      <div className="px-6 py-4 text-sm text-brand-500">
+        Changing your password also signs out every other device.
+      </div>
+      {everywhere.isError && <div className="px-6 py-4"><ErrorNote message={apiError(everywhere.error)} /></div>}
     </Section>
   );
 }

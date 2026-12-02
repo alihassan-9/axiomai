@@ -9,7 +9,6 @@ import re
 import time
 from typing import Any
 
-import httpx
 import structlog
 
 from app.core.config import settings
@@ -29,6 +28,7 @@ def _available() -> bool:
 
 
 def _mark_unreachable(exc: Exception) -> None:
+    import httpx  # loaded on first use: about 0.2 s off every process start-up
     global _unreachable_until
     if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
         _unreachable_until = time.monotonic() + _UNREACHABLE_FOR
@@ -38,6 +38,7 @@ def generate(prompt: str, system: str = "", json_mode: bool = False, timeout: fl
     """Single-shot completion against Ollama. Returns None when unavailable."""
     if not _available():
         return None
+    import httpx
     body: dict[str, Any] = {
         "model": settings.ollama_llm_model,
         "prompt": prompt,
@@ -76,6 +77,7 @@ def generate_json(prompt: str, system: str = "") -> dict[str, Any] | None:
 
 def embed(texts: list[str]) -> list[list[float]] | None:
     """Embed texts via Ollama (bge-m3). Returns None when unavailable."""
+    import httpx
     if not _available() or not texts:
         return None
     vectors: list[list[float]] = []

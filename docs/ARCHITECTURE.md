@@ -9,7 +9,7 @@ Browser (Next.js 16 SPA/SSR)
 FastAPI (async)  ──── JWT auth · RBAC · rate limit · org scoping
    │ enqueue                                │ SSE (Redis pub/sub)
    ▼                                        ▼
-Celery worker ── Google ADK 5-agent pipeline ── progress events
+Celery worker ── agent coordinator (8 agents) ── progress events
    │
    ├── PostgreSQL 16   (8 tables, multi-tenant via org_id)
    ├── Redis 7         (broker, cache, rate limit, pub/sub, token denylist)
@@ -30,9 +30,10 @@ backend/
                  document_fingerprints, reviews, accounts, journal_entries, reconciliations
     schemas/     Pydantic request/response contracts
     api/v1/      auth, documents, audit, compliance, reports, admin, chat, reviews, finance
-    agents/      orchestrator (Google ADK SequentialAgent, recorded sequential fallback)
-                 + 7 agents: extraction, math_audit, controls, policy_compliance,
-                 correction, risk, report. Pure functions over AuditState.
+    agents/      orchestrator (the coordinator), board (case board: scoped views, messages,
+                 hash-chained decision journal), memory (vendor history from trusted audits)
+                 + 8 agents: extraction, math_audit, controls, policy_compliance,
+                 correction, investigator, risk, report. Pure functions over AuditState.
     finance/     the audit rules, pure and deterministic: codes (finding catalogue),
                  controls (duplicates, vendor, three-way match, tax, dates, currency,
                  anomalies), risk (materiality, score, review routing), dates, taxids,
@@ -60,15 +61,21 @@ frontend/
    50 pages is refused), records the file's SHA-256, and builds the **audit context** from the
    database: settings, vendor master, earlier invoices, purchase orders, goods receipts, tax
    rules, FX rates and policy thresholds (`services/audit_context.py`).
-3. The pipeline runs seven agents in a fixed order on Google ADK (sequential loop if ADK is
-   unavailable; the engine used is recorded):
-   extraction -> math_audit -> controls -> policy_check -> correction -> risk -> report.
+3. The **coordinator** (`agents/orchestrator.py`) runs the case on a **case board**
+   (`agents/board.py`). After every step it decides the next agent and records why:
+   baseline agents (extraction, math_audit, controls, policy_check) always run in dependency
+   order; Correction and Investigator run only when another agent sends them a request; Risk
+   runs once every check is done and no request is open; Report runs last. See "Agent design"
+   below.
    - **Extraction**: deterministic parser plus optional LLM, scored by grounding.
    - **Math Audit**: exact arithmetic including discounts, freight, other charges and withholding.
    - **Controls**: duplicates, vendor master, three-way match, tax rates and IDs, dates,
      currency, anomaly and fraud signals.
    - **Policy**: structured rules plus RAG findings whose quotes are verified.
-   - **Correction**: an LLM re-read stored as a proposal only, never applied automatically.
+   - **Correction** (when Math asks): an LLM re-read stored as a proposal only, never applied
+     automatically.
+   - **Investigator** (when Controls asks): the invoice against the vendor's trusted history and
+     earlier reviewer decisions.
    - **Risk & Review**: materiality in base currency, risk score, overall status, and the
      decision to queue for human review.
    - **Report**: the deterministic report, including scope and limitations.
@@ -82,7 +89,7 @@ frontend/
 ## Key design decisions
 
 - **Symbolic source of truth.** LLM output is never trusted for arithmetic: every relation is
-  recomputed with SymPy rationals + Decimal; tolerance is 1 cent. `savings_amount` counts only
+  recomputed with exact rationals (fractions.Fraction) + Decimal; tolerance is 1 cent. `savings_amount` counts only
   overcharges.
 - **Missing evidence is never a pass.** Every math finding has a `kind`: `discrepancy` (the
   numbers disagree) or `unverifiable` (a check could not run: no line items, no grand total,
@@ -102,9 +109,11 @@ frontend/
 - **RAG quotes are verified.** An LLM policy finding is reported only if its `policy_quote`
   appears (case and whitespace insensitive) in the retrieved policy text; others are kept in
   `findings_json.rag_unverified` and never counted as violations.
-- **Orchestration is recorded.** Every audit stores `findings_json.orchestration`: the engine
-  that ran (`google-adk` or `sequential`), the reason for any fallback, and a per-step trace. A
-  run that did not complete all five steps fails.
+- **Orchestration is recorded.** Every audit stores `findings_json.orchestration`: the
+  coordinator's decisions (agent, reason, messages answered) as a hash-chained journal
+  (`board.verify_journal`), every message between agents with its status, rejected messages,
+  and a per-step trace. A case that closes without a baseline agent, or without the report last,
+  fails.
 - **Savings count once per document.** Totals use each document's latest completed audit, so
   reruns do not multiply an overcharge.
 - **Hard vs. soft compliance.** Structured rules (JSON, deterministic) produce hard violations
@@ -130,10 +139,43 @@ frontend/
   restart are re-run at start-up (`audit_runner.recover_interrupted`); results are written
   in one commit at the end, so a re-run cannot duplicate rows. A Celery worker redelivers
   its own tasks (late acks).
-- **The PDF stays out of the ADK session.** Google ADK copies session state on every step;
-  carrying the document through it took 47.8 s against 3.9 s for the same stages, so the
-  bytes are handed to each stage directly. ADK is imported in the background at start-up
-  (it takes about 46 s on a laptop), not inside the first audit.
+- **Only the reader sees the document.** The PDF bytes are visible to the extraction agent
+  alone; every other agent works from the extracted facts.
+
+## Agent design
+
+- **Coordinator, not a pipeline.** The coordinator is deterministic: no language model and no
+  document text decide which agent runs, so a hostile invoice cannot steer the audit. It
+  replaced Google ADK's fixed `SequentialAgent` (whose import alone took about 46 s).
+- **Least privilege.** Each agent declares the facts it reads, writes or annotates
+  (`orchestrator.AGENTS`). Read facts are frozen (built once per case and shared), so any
+  change, at any depth, raises at once; written facts are private copies; annotated finding
+  lists (Risk) accept only added notes such as materiality, never an added, removed or edited
+  finding. Undeclared facts are invisible. A violation fails the audit (`error: "security: ..."`).
+- **Case-wide rules and output contracts.** Review reasons can only be added; once a case needs
+  human review no agent can switch it off. Every written fact must meet its contract (finding
+  codes from the catalogue, valid severities, finite amounts, bounded sizes). Before a case may
+  close, `verify_case` checks independently that serious findings forced a review, that a failed
+  calculation is not reported as verified, and that the report states every finding and the
+  review. A breach fails the audit (`error: "integrity: ..."`).
+- **Messages.** Agents never call each other. They post requests (`reread`, `investigate`,
+  `escalate`) through the board, which checks topic and recipient against the sender's declared
+  outbox, stamps the sender, caps size (4 KB) and count (24 per case), and records who handled
+  each one. Requests an agent can no longer answer are marked dropped, never silently lost.
+- **Long-term memory** (`agents/memory.py`, loaded in `services/audit_context.py`): earlier
+  invoices (bank account, unit prices, dates) and reviewer decisions. The Investigator uses it
+  for seven patterns: an account reviewers confirmed as fraud (`MEM_BANK_FLAGGED`), an account
+  another vendor also used (`MEM_BANK_SHARED`), a new account for this vendor (`MEM_BANK_NEW`),
+  a price above every earlier one (`MEM_PRICE_ABOVE_HISTORY`), small rises that add up
+  (`MEM_PRICE_CREEP`), a vendor back after a year of silence (`MEM_DORMANT_VENDOR`) and a vendor
+  with confirmed problems (`MEM_VENDOR_CONFIRMED_ISSUES`). Baselines (a vendor's accounts and
+  prices) are learned only from trusted invoices (no high or critical finding, or overruled by a
+  reviewer), so doctored invoices cannot make a new account or price look normal. Memory adds
+  findings and notes for the reviewer; it never removes or softens one.
+- **Reading once.** A PDF is parsed once for text and tables together (`ai/pdf_text._scan`, cached
+  by content hash for a few documents), instead of three separate passes.
+- **Budgets.** At most 16 steps per case and a run limit per agent; a case that hits a budget
+  fails closed rather than finishing half-checked.
 
 ## Database schema (core columns)
 

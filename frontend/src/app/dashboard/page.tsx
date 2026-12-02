@@ -12,6 +12,7 @@ import { useAuth } from "@/stores/auth";
 import type { Audit, Review, Summary, TrendPoint } from "@/lib/types";
 import { cn, formatMoney } from "@/lib/utils";
 import { AppShell } from "@/components/app-shell";
+import { RecoveryFunnel, SampleDataCard } from "@/components/recovery";
 import { Card, EmptyState, StatusBadge } from "@/components/ui";
 
 /** Eased count-up to `target`; re-runs when the target changes. */
@@ -146,10 +147,13 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      <SampleDataCard summary={s} />
+
       {/* KPIs */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi dark icon={Banknote} label="Money saved" value={formatMoney(saved)}
-          delta={periodDelta(t.map((p) => p.savings))} hint="Overcharges caught so far"
+        <Kpi dark icon={Banknote} label="Overcharges found" value={formatMoney(saved)}
+          delta={periodDelta(t.map((p) => p.savings))}
+          hint={s?.recovered_amount ? `${formatMoney(s.recovered_amount)} recovered so far` : "Record recoveries on each audit"}
           spark={savingsCurve.map((p) => p.saved)} color="#c6f02b" />
         <Kpi icon={FileCheck2} label="Invoices checked" value={String(checked)}
           delta={periodDelta(t.map((p) => p.audits))} hint={s ? `${s.completed_audits} completed` : " "}
@@ -159,6 +163,8 @@ export default function DashboardPage() {
           spark={daily.map((p) => p.violations)} color="#ff4f9a" />
         <ComplianceKpi score={s?.compliance_score ?? 0} />
       </div>
+
+      <RecoveryFunnel summary={s} />
 
       {/* Savings and review queue */}
       <div className="mt-4 grid gap-4 xl:grid-cols-3">

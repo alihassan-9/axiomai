@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Banknote, Download, FileCheck2, ShieldCheck } from "lucide-react";
+import { Banknote, Download, FileCheck2, FileText, ShieldCheck } from "lucide-react";
 import {
   CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
@@ -92,12 +92,30 @@ export default function ReportsPage() {
     URL.revokeObjectURL(url);
   }
 
+  async function downloadValueReport(days: number) {
+    const response = await api.get(`/reports/value?days=${days}`, { responseType: "blob" });
+    const url = URL.createObjectURL(response.data as Blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `axiom-value-report-${days}-days.pdf`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <AppShell>
       <PageHeader title="Reports &" accent="insights" subtitle="Savings, issues found and trends across all your audits."
-        action={<Button variant="secondary" onClick={() => void downloadCsv()}>
-          <Download className="h-4 w-4" /> Export CSV
-        </Button>} />
+        action={<div className="flex flex-wrap gap-2">
+          <Button onClick={() => void downloadValueReport(30)}>
+            <FileText className="h-4 w-4" /> Value report (30 days)
+          </Button>
+          <Button variant="secondary" onClick={() => void downloadValueReport(90)}>
+            <FileText className="h-4 w-4" /> 90 days
+          </Button>
+          <Button variant="secondary" onClick={() => void downloadCsv()}>
+            <Download className="h-4 w-4" /> Export CSV
+          </Button>
+        </div>} />
 
       <div className="grid gap-4 md:grid-cols-3">
         <StatTile icon={FileCheck2} label="Completed audits"

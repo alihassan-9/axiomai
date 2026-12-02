@@ -40,12 +40,13 @@ password is set.
 | GET | /documents/{id}/preview | any | 15-min signed link, served decrypted by the API (files are encrypted at rest) |
 | GET | /documents/{id}/extracted | any | Latest structured extraction JSON |
 | DELETE | /documents/{id} | analyst | Soft delete (+ vector index removal for policies) |
+| PUT | /documents/{id}/recovery | analyst | Record what happened to the overcharge: `{status: ""\|claimed\|recovered\|written_off, amount, note}`; logged |
 
 ## Audit: `/audit`
 
 | Method | Path | Role | Description |
 |---|---|---|---|
-| POST | /audit/run | analyst | Trigger the 7-agent pipeline (202; body `{doc_id}`) |
+| POST | /audit/run | analyst | Start an audit under the agent coordinator (202; body `{doc_id}`) |
 | GET | /audit | any | Paginated list (`page`, `page_size`, `status_filter`) |
 | GET | /audit/{id} | any | Full report incl. violations |
 | GET | /audit/{id}/stream | any | SSE progress events (`step`, `status`, `progress`) |
@@ -122,7 +123,8 @@ Operators: `lt lte gt gte eq neq in not_in contains`. `line_items[].x` applies p
 
 | Method | Path | Description |
 |---|---|---|
-| GET | /reports/summary | Totals, compliance score, savings, document count |
+| GET | /reports/summary | Totals, compliance score, savings, document count, recovery funnel (open, claimed, recovered, written off), plan |
+| GET | /reports/value?days=30&format=pdf\|json | One-page value report for management: money found and recovered, top problems, top vendors, fraud warnings |
 | GET | /reports/trends?days=30 | Daily audits / violations / savings series |
 | GET | /reports/savings | Top recoveries with audit links |
 | GET | /reports/vendor/{name} | Per-vendor history and discrepancy stats |
@@ -151,6 +153,7 @@ Operators: `lt lte gt gte eq neq in not_in contains`. `line_items[].x` applies p
 | GET | /admin/usage | Documents, audits, storage; the plan in force (an ended trial shows `free`), invoices uploaded this month and the monthly limit, users and the user limit, `require_2fa` |
 | PUT | /admin/security | `{require_2fa}`: require two-factor sign-in for every member (the admin must have it on first) |
 | GET | /admin/export | Zip of every record (JSON, sensitive fields readable) and every stored document; no password hashes or 2FA secrets |
+| POST | /admin/sample-data | Empty workspace only: load 10 labelled sample invoices and 2 spending rules, and audit them (409 if invoices exist) |
 | POST | /admin/workspace/delete | `{organisation_name, password, code?}`: permanently delete every file, record and user. Only the append-only activity log remains |
 | GET | /admin/audit-log | System audit trail; each entry carries `seq`, `prev_hash` and `entry_hash` |
 | GET | /admin/audit-log/verify | Recompute the organisation's hash chain: `{valid, entries_checked, legacy_unchained, head_seq, first_break}` |
@@ -171,3 +174,33 @@ Standard FastAPI shape `{"detail": "..."}` with 401 (unauthenticated/expired), 4
 404 (not found or cross-org access), 409 (conflict), 413/415/422 (upload validation: size,
 type, and file content must match the declared type), 429 (rate limit: 100 requests per
 minute per organisation, per IP when unauthenticated).
+
+## Integrations and the system API
+
+### Accounting connections (admins; credentials encrypted at rest, never returned)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | /integrations | Each provider (`odoo`, `zoho_books`): connected, status, last sync, safe settings only |
+| PUT | /integrations/{provider} | Save credentials after a live test. Odoo: `{url, database, username, api_key}` (public HTTPS address only). Zoho Books: `{region, client_id, client_secret, code, organization_id?}`; the one-time code is exchanged for a refresh token |
+| POST | /integrations/{provider}/sync | Pull vendors and purchase orders now; invalid source records are skipped and listed; vendor bank changes are logged |
+| DELETE | /integrations/{provider} | Disconnect and erase the credentials (imported records stay) |
+
+### API keys (admins)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | /admin/api-keys | Keys with prefix, scopes, last use, revocation (never the key) |
+| POST | /admin/api-keys | `{name, scopes}`; scopes: `invoices:write`, `records:write`, `audits:read`. Returns the key once; only its SHA-256 hash is stored. Max 20 active per workspace |
+| DELETE | /admin/api-keys/{id} | Revoke at once |
+
+### System API (`X-Api-Key: axk_...` or `Authorization: Bearer axk_...`)
+
+Keys reach only these endpoints, never user, admin or billing routes. Rate-limited per key. Every call is in the activity log with the key's prefix.
+
+| Method | Path | Scope | Purpose |
+|---|---|---|---|
+| POST | /inbound/invoices?reference= | invoices:write | Multipart `file` (PDF, PNG, JPEG): stored and audited (202, returns `audit_id`). Plan limits apply |
+| POST | /inbound/records/{vendors\|purchase-orders\|receipts}?dry_run= | records:write | `{"items": [...]}` (same fields as CSV import); all or nothing; up to 5,000 items |
+| GET | /inbound/audits/{id} | audits:read | Status, result, overcharge, review flag, risk score and findings |
+

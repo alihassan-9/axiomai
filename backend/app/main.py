@@ -8,8 +8,8 @@ from fastapi.responses import JSONResponse
 
 from jose import JWTError
 
-from app.api.v1 import (accuracy, admin, audit, auth, chat, compliance, documents, finance, finance_import, intake, reports,
-                        reviews)
+from app.api.v1 import (accuracy, admin, audit, auth, billing, chat, compliance, documents, finance, finance_import, inbound,
+                        intake, integrations, reports, reviews)
 from app.core.config import settings
 from app.core.security import decode_token, get_redis
 
@@ -42,6 +42,11 @@ def _rate_identity(request: Request) -> str:
     (signature and expiry checked, no database call). Behind a proxy every
     anonymous user shares the proxy IP; authenticated traffic is per org."""
     auth = request.headers.get("authorization", "")
+    key = request.headers.get("x-api-key", "") or (auth[7:] if auth.lower().startswith("bearer axk_") else "")
+    if key:  # system traffic: its own budget per key, so an integration cannot starve the people
+        from app.services.api_keys import prefix_of
+        prefix = prefix_of(key.strip())
+        return f"apikey:{prefix}" if prefix else f"ip:{request.client.host if request.client else 'anon'}"
     if auth.lower().startswith("bearer "):
         try:
             org_id = decode_token(auth[7:], "access").get("org_id")
@@ -127,5 +132,5 @@ async def health():
 
 for router in (accuracy.router, auth.router, documents.router, audit.router, compliance.router,
                reports.router, admin.router, chat.router, reviews.router, finance.router, finance_import.router,
-               intake.router):
+               intake.router, billing.router, inbound.router, integrations.router):
     app.include_router(router, prefix=settings.api_v1_prefix)

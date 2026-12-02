@@ -18,7 +18,8 @@ MATERIAL_POINTS = 10
 # A vendor that is really an employee (shared bank account, tax ID or name) is the
 # classic fake-vendor and kickback route, so those always go to a person too.
 ALWAYS_REVIEW = {"DUP_FILE", "DUP_EXACT", "DUP_NEAR", "VENDOR_BLOCKED", "VENDOR_BANK_CHANGED", "ANOM_SPLIT",
-                 "COI_EMPLOYEE_BANK", "COI_EMPLOYEE_TAXID", "COI_EMPLOYEE_NAME"}
+                 "COI_EMPLOYEE_BANK", "COI_EMPLOYEE_TAXID", "COI_EMPLOYEE_NAME",
+                 "MEM_BANK_NEW", "MEM_BANK_SHARED", "MEM_BANK_FLAGGED"}
 
 
 def counts_toward_status(f: dict[str, Any]) -> bool:

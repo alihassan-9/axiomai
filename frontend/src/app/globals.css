@@ -73,6 +73,10 @@ html { scroll-behavior: smooth; }
   * { scrollbar-width: thin; scrollbar-color: rgba(22, 22, 22, 0.25) transparent; }
 }
 
+/* Scrollable without a visible bar (the app sidebar). */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
 body {
   background:
     radial-gradient(1100px 650px at 85% -10%, #eef9cf 0%, transparent 60%),

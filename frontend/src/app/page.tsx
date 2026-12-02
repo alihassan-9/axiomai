@@ -197,7 +197,8 @@ export default function LandingPage() {
           <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-sm text-brand-600">
             {([
               ["Capabilities", "#capabilities"], ["Use cases", "#use-cases"], ["How it works", "#how"],
-              ["FAQ", "#faq"], ["Terms", "/legal/terms"], ["Privacy", "/legal/privacy"],
+              ["FAQ", "#faq"], ["Pricing", "/pricing"], ["Terms", "/legal/terms"], ["Privacy", "/legal/privacy"],
+              ["Refunds", "/legal/refunds"], ["Security", "/security"],
             ] as const).map(([label, href]) => (
               <Link key={label} href={href} className="transition-colors hover:text-brand-900">{label}</Link>
             ))}

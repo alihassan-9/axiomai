@@ -3,6 +3,10 @@
 The pipeline agents are pure functions; everything they need from the database
 is loaded here, up front, into plain dicts (see ``app.finance.controls``).
 
+It also loads the agents' long-term memory (app.agents.memory): for each earlier
+invoice whether it is trusted, its bank account and unit prices, and the decisions
+reviewers made on earlier audits.
+
 Bounds (v1): up to HISTORY_LIMIT earlier invoices from the last HISTORY_DAYS and
 up to RECORD_LIMIT purchase orders, receipts and vendors per organisation. These
 cover typical SME volumes; larger organisations need indexed lookups instead.
@@ -17,11 +21,25 @@ from sqlalchemy.orm import Session, aliased
 from app.finance.controls import DEFAULT_SETTINGS
 from app.finance.text import normalize_name, normalize_reference
 from app.models import (Audit, AuditSettings, AuditStatus, Document, DocumentFingerprint, DocumentStatus,
-                        Employee, FxRate, GoodsReceipt, Policy, PurchaseOrder, TaxRule, Vendor)
+                        Employee, FxRate, GoodsReceipt, Policy, PurchaseOrder, Review, TaxRule, Vendor)
 
 HISTORY_DAYS = 730
 HISTORY_LIMIT = 5000
 RECORD_LIMIT = 5000
+REVIEW_MEMORY_LIMIT = 2000
+_SEVERE = ("high", "critical")
+
+
+def _severe_codes(findings: dict[str, Any]) -> list[str]:
+    return [f.get("code", "") for key in ("math_findings", "control_findings", "investigation_findings")
+            for f in findings.get(key) or [] if f.get("severity") in _SEVERE]
+
+
+def _trusted(findings: dict[str, Any]) -> bool:
+    """Memory learns baselines only from clean audits, or ones a reviewer overruled."""
+    if (findings.get("review") or {}).get("decision") == "override":
+        return True
+    return not _severe_codes(findings)
 _SETTING_FIELDS = tuple(DEFAULT_SETTINGS)
 
 
@@ -83,8 +101,33 @@ def _history(db: Session, org_id: str, doc_id: str) -> list[dict[str, Any]]:
             # Lines are kept only for invoices against a PO: cumulative matching needs them.
             "line_items": [{k: item.get(k) for k in ("description", "quantity", "unit_price", "line_total")}
                            for item in invoice.get("line_items") or []] if invoice.get("po_number") else [],
+            # Memory (investigator): baselines are learned only from trusted invoices.
+            "trusted": _trusted(findings),
+            "bank_account": invoice.get("bank_account", ""),
+            "unit_prices": [{"description": item.get("description"), "unit_price": item.get("unit_price")}
+                            for item in invoice.get("line_items") or []],
         }
     return list(latest.values())
+
+
+def _review_memory(db: Session, org_id: str) -> list[dict[str, Any]]:
+    """Reviewer decisions on earlier audits: which vendors had problems confirmed, and
+    which kinds of finding reviewers overruled."""
+    since = datetime.now(UTC) - timedelta(days=HISTORY_DAYS)
+    rows = db.execute(
+        select(Review, Audit).join(Audit, Audit.id == Review.audit_id)
+        .where(Review.org_id == org_id, Review.status == "decided", Review.created_at >= since)
+        .order_by(Review.created_at.desc()).limit(REVIEW_MEMORY_LIMIT)
+    ).all()
+    memory = []
+    for review, audit in rows:
+        findings = audit.findings_json or {}
+        codes = [f.get("code", "") for key in ("math_findings", "control_findings", "investigation_findings")
+                 for f in findings.get(key) or [] if f.get("code")]
+        invoice = findings.get("invoice") or {}
+        memory.append({"vendor": invoice.get("vendor", ""), "bank_account": invoice.get("bank_account", ""),
+                       "decision": review.decision, "codes": codes, "severe": bool(_severe_codes(findings))})
+    return memory
 
 
 def _policy_thresholds(policies: list[Policy]) -> list[float]:
@@ -138,6 +181,7 @@ def build_context(db: Session, org_id: str, doc_id: str, data: bytes,
         "employees": [{"name": e.name, "employee_code": e.employee_code, "tax_id": e.tax_id,
                        "bank_account": e.bank_account, "active": e.active} for e in employees],
         "history": _history(db, org_id, doc_id),
+        "review_memory": _review_memory(db, org_id),
         "file_duplicates": list(duplicates),
         "purchase_orders": po_map,
         "receipts": receipts_by_po,

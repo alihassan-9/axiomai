@@ -72,6 +72,11 @@ class Organisation(Base):
     # Secret part of the workspace's invoice forwarding address (see app/services/email_intake.py).
     # Anyone who knows the address can send invoices in, so it is random and can be rotated.
     inbound_token: Mapped[str | None] = mapped_column(String(32), unique=True, index=True, nullable=True)
+    # Online payments (app/services/billing.py): the Paddle subscription that sets the plan,
+    # its last known status, and when Paddle reported it (older, replayed events are ignored).
+    billing_subscription_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    billing_status: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    billing_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     users: Mapped[list["User"]] = relationship(back_populates="organisation")
@@ -118,6 +123,12 @@ class Document(Base):
     s3_key: Mapped[str] = mapped_column(String(1024), nullable=False)
     status: Mapped[DocumentStatus] = mapped_column(Enum(DocumentStatus), default=DocumentStatus.uploaded)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What happened to the money Axiom found on this invoice (kept per document, so it
+    # survives re-checks): "" (not started) | claimed | recovered | written_off.
+    recovery_status: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    recovered_amount: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    recovery_note: Mapped[str] = mapped_column(EncryptedText, default="", server_default="")  # encrypted at rest
+    recovery_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Set in Python with microseconds as well as by the database: upload order decides
     # which of two copies is the duplicate, and SQLite's default has one-second resolution.
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, server_default=func.now())
@@ -410,3 +421,41 @@ class InboundEmail(Base):
     rejected: Mapped[list] = mapped_column(JSON, default=list)  # [{name, reason}]
     audit_ids: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ApiKey(Base):
+    """A workspace API key for systems (Zapier, Make, n8n, scripts), not people.
+
+    Only a SHA-256 hash of the key is stored; the key itself is shown once, at creation.
+    ``prefix`` (the first part, e.g. ``axk_1a2b3c4d``) finds the row and is safe to show."""
+    __tablename__ = "api_keys"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    prefix: Mapped[str] = mapped_column(String(20), unique=True, index=True, nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    scopes: Mapped[list] = mapped_column(JSON, default=list)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, server_default=func.now())
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Integration(Base):
+    """A connection to the workspace's accounting system (Odoo, Zoho Books), set up by its
+    admin with their own credentials. The credentials are encrypted at rest and never
+    returned by the API."""
+    __tablename__ = "integrations"
+    __table_args__ = (UniqueConstraint("org_id", "provider", name="uq_integrations_org_provider"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organisations.id"), index=True, nullable=False)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    config: Mapped[dict] = mapped_column(EncryptedJSON, default=dict)  # encrypted at rest
+    status: Mapped[str] = mapped_column(String(20), default="connected")  # connected | error
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_result: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, server_default=func.now())

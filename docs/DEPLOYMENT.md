@@ -115,6 +115,35 @@ trigger that rejects UPDATE and DELETE on `audit_log`; a superuser can still dis
 it, so for stronger assurance copy the latest `entry_hash` from the verify result to
 an external, write-once store on a schedule.
 
+## Online payments (Paddle)
+
+Card payments go through Paddle Billing as Merchant of Record: Paddle takes the card,
+adds sales tax or VAT, sends receipts and pays you out (wire or Payoneer). Stripe does
+not accept businesses registered in Pakistan; Paddle does. Axiom never sees card data.
+Until this is set up, change plans by hand with `scripts/set_plan.py`.
+
+1. Apply for a Paddle account. Paddle reviews the website first: it must show the
+   pricing page (`/pricing`), Terms, Privacy Policy and Refund Policy (`/legal/refunds`)
+   under your company name, with the legal drafts finalised.
+2. Start in the **sandbox** (sandbox-vendors.paddle.com). Create a product "Axiom" with
+   two monthly prices matching `frontend/src/lib/pricing.ts` (Starter, Professional).
+3. Developer tools → Authentication: create a **client-side token**. Developer tools →
+   Notifications: add a destination `https://<domain>/api/v1/billing/paddle` for
+   `subscription.created`, `subscription.updated`, `subscription.canceled`,
+   `subscription.paused`, `subscription.resumed`; copy its secret key.
+4. Set `PADDLE_ENVIRONMENT=sandbox`, `PADDLE_CLIENT_TOKEN`, `PADDLE_WEBHOOK_SECRET`,
+   `PADDLE_PRICE_STARTER`, `PADDLE_PRICE_PROFESSIONAL` and restart. Admins now see
+   "Upgrade" buttons on the Admin page. Pay with Paddle's test card and check the plan
+   changes and a `billing.plan_change` entry appears in the activity log.
+5. Repeat steps 2–4 in the live account with `PADDLE_ENVIRONMENT=production`.
+
+How it stays safe: the webhook checks Paddle's HMAC signature over the raw body and
+rejects signatures older than 5 minutes; a subscription is only attached to a workspace
+when the payer is an admin of that workspace; replayed or out-of-order events, and an
+old subscription ending after a new one started, change nothing. Customers cancel from
+the link in Paddle's receipt email; the plan stays until the paid period ends, then
+the workspace moves to Free with its data intact.
+
 ## Email intake (Postmark)
 
 Each workspace gets a private forwarding address; every PDF, PNG or JPEG attached to an

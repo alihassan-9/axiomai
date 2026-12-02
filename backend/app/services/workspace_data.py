@@ -24,8 +24,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models import (Account, Audit, AuditSettings, Document, DocumentFingerprint, Employee, Extraction,
-                        FxRate, GoodsReceipt, InboundEmail, JournalEntry, Organisation, Policy, PurchaseOrder,
+from app.models import (Account, ApiKey, Audit, AuditSettings, Document, DocumentFingerprint, Employee, Extraction,
+                        FxRate, GoodsReceipt, InboundEmail, Integration, JournalEntry, Organisation, Policy, PurchaseOrder,
                         Reconciliation, Review, TaxRule, User, Vendor, Violation)
 from app.services.storage import storage
 
@@ -34,9 +34,10 @@ log = structlog.get_logger(__name__)
 # Children before parents, so foreign keys never block a delete.
 TENANT_MODELS = (Violation, Review, Extraction, DocumentFingerprint, InboundEmail, JournalEntry, Reconciliation,
                  Account, Audit, Policy, Document, Vendor, Employee, PurchaseOrder, GoodsReceipt, TaxRule, FxRate,
-                 AuditSettings)
+                 AuditSettings, ApiKey, Integration)
+# Secrets never leave in an export: sign-in material, API key hashes, connector credentials.
 _NEVER_EXPORTED = {"password_hash", "totp_secret", "recovery_codes", "totp_last_step", "inbound_token",
-                   "session_version"}
+                   "session_version", "key_hash", "config"}
 
 
 def _plain(value: Any) -> Any:

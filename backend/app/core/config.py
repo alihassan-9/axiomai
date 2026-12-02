@@ -104,6 +104,16 @@ class Settings(BaseSettings):
     postmark_webhook_user: str = "postmark"
     postmark_webhook_password: str = ""
 
+    # --- Online payments: Paddle Billing (merchant of record) ---
+    # Leave the client token blank to keep manual invoicing (scripts/set_plan.py) only.
+    # Paddle takes the card payment, charges sales tax/VAT and issues the receipt;
+    # Axiom never sees card details. See docs/DEPLOYMENT.md, "Online payments".
+    paddle_environment: str = "sandbox"  # "sandbox" for testing, "production" when live
+    paddle_client_token: str = ""  # public: used by Paddle.js in the browser
+    paddle_webhook_secret: str = ""  # the notification destination's secret (pdl_ntfset_...)
+    paddle_price_starter: str = ""  # Paddle price IDs (pri_...) for each paid plan
+    paddle_price_professional: str = ""
+
     # --- Rate limiting ---
     rate_limit_per_minute: int = 100
     # New workspaces one client address may create per hour (sign-up form and Google sign-in).
@@ -158,6 +168,11 @@ class Settings(BaseSettings):
             problems.append("AUDIT_LOG_HMAC_KEY must be a random value of at least 32 characters")
         if self.postmark_inbound_address and len(self.postmark_webhook_password) < 24:
             problems.append("POSTMARK_WEBHOOK_PASSWORD must be at least 24 characters when email intake is on")
+        if self.paddle_client_token and len(self.paddle_webhook_secret) < 16:
+            problems.append("PADDLE_WEBHOOK_SECRET must be set when online payments are on, or anyone "
+                            "could post a fake payment and upgrade a workspace")
+        if self.paddle_client_token and self.paddle_environment not in ("sandbox", "production"):
+            problems.append("PADDLE_ENVIRONMENT must be sandbox or production")
         if self.storage_backend.lower() == "minio" and "minioadmin" in (self.s3_access_key, self.s3_secret_key):
             problems.append("S3_ACCESS_KEY / S3_SECRET_KEY must not be the MinIO defaults")
         # Launch blockers that would otherwise fail quietly.

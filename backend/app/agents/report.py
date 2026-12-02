@@ -11,7 +11,8 @@ is kept (``state["llm_summary"]``) only if every number in it appears in the
 template, and it is always labelled as AI-written. It never replaces the
 official text.
 
-Inputs:  math_findings, policy_findings, invoice, savings_amount, review fields
+Inputs:  math_findings, control_findings, investigation_findings, policy_findings, invoice,
+         savings_amount, review fields
 Output:  state["narrative"], state["llm_summary"], state["llm_summary_status"]
 """
 from app.agents.extraction import _number_tokens
@@ -51,6 +52,7 @@ def _template_narrative(state: AuditState) -> str:
     if not discrepancies and not unverifiable:
         lines.append("All arithmetic verified correct via symbolic recomputation.")
     _controls_section(state, lines, currency)
+    _investigation_section(state, lines)
     if policy_findings:
         lines.append(f"Policy compliance: {len(policy_findings)} violation(s):")
         lines.extend(f"  • [{f.get('severity', 'medium').upper()}] {f.get('message', '')} ({f.get('location', '')})"
@@ -75,6 +77,18 @@ def _template_narrative(state: AuditState) -> str:
                  "configured in Axiom. It gathers and tests evidence for a qualified reviewer; it is not "
                  "an audit opinion.")
     return "\n".join(lines)
+
+
+def _investigation_section(state: AuditState, lines: list[str]) -> None:
+    """What the Investigator found in the vendor's history, when it was asked to look."""
+    investigation = state.get("investigation")
+    if not investigation:
+        return
+    findings = state.get("investigation_findings", [])
+    lines.append(f"Vendor history ({investigation.get('trusted_invoices', 0)} earlier trusted invoice(s) "
+                 f"compared): {len(findings)} finding(s).")
+    lines.extend(f"  • [{f.get('severity', 'medium').upper()}] {f['check']}: {f['citation']}" for f in findings)
+    lines.extend(f"  • Note for the reviewer: {n}" for n in investigation.get("notes", []))
 
 
 _CATEGORY_TITLES = {

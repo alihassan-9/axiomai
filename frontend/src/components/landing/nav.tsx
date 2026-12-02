@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Logo } from "@/components/logo";
 
 const NAV: [string, string][] = [
-  ["Capabilities", "#capabilities"], ["Use cases", "#use-cases"], ["How it works", "#how"], ["Integrations", "#integrations"],
+  ["Capabilities", "#capabilities"], ["Use cases", "#use-cases"], ["How it works", "#how"], ["Integrations", "#integrations"], ["Pricing", "/pricing"],
 ];
 
 /** The project's original navbar: logo, a frosted pill of section links in the centre, sign-in actions on the right. */

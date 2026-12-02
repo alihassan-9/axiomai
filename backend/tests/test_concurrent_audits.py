@@ -8,7 +8,6 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agents import orchestrator
 from app.models import Audit, AuditStatus
 from app.services import audit_queue, audit_runner
 from tests.test_integration import _client, _close_clients, env, headers  # noqa: F401
@@ -164,7 +163,7 @@ def test_a_batch_is_read_in_parallel_and_duplicates_are_still_caught(worker, env
             spans.append((start, time.monotonic()))
         return result
 
-    monkeypatch.setattr(orchestrator, "_STEPS", [("extraction", slow_extract, 20)] + orchestrator._STEPS[1:])
+    monkeypatch.setattr(extraction, "run", slow_extract)
     _run_concurrently(ids)
     assert len(spans) == 3
     # Every read started before any finished: all three were reading at the same time.

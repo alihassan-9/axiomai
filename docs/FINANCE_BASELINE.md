@@ -30,7 +30,7 @@ On every audit, for the document and records it is given:
 
    The person who ran an audit cannot decide its review (admins can, recorded as a self-review).
 7. **Money in the right currency.** Thresholds and materiality are in the base currency. Conversion uses configured FX rates only, never a guessed rate.
-8. **Reproducible orchestration.** Google ADK and the sequential engine give identical results. The engine used, any fallback reason and a per-step trace are stored. A run that skips a step fails.
+8. **Accountable orchestration.** The coordinator always runs the baseline agents (reading, arithmetic, controls, policy, risk, report); agents on request (correction, investigator) can only add findings or proposals, never remove one. Every decision is stored in a hash-chained journal with its reason, and a case that skips a baseline agent fails.
 9. **Tenant isolation.** Every query is scoped to the caller's organisation.
 
 ## 2. The regression suite

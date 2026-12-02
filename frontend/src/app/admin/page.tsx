@@ -7,6 +7,7 @@ import { api, apiError } from "@/lib/api";
 import type { AuditChainStatus, AuditLogEntry, Usage, User } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { AppShell, PageHeader } from "@/components/app-shell";
+import { BillingCard } from "@/components/billing";
 import { Badge, Button, Card, CardHeader, ErrorNote, Input, Label, Spinner, Table } from "@/components/ui";
 
 const ROLES = ["admin", "analyst", "viewer"] as const;
@@ -83,6 +84,8 @@ export default function AdminPage() {
           </Card>
         ))}
       </div>
+
+      <BillingCard usage={usage.data} />
 
       <Card className="mt-6">
         <CardHeader title="Sign-in security"

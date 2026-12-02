@@ -1,7 +1,7 @@
 """Math Audit agent: deterministic symbolic verification of every arithmetic
 relationship in the extracted invoice.
 
-All checks run on exact Decimal / SymPy rationals. A discrepancy above one cent
+All checks run on exact Decimal / rational (fractions.Fraction) arithmetic. A discrepancy above one cent
 is flagged with the exact delta and a line-level citation. ``savings_amount``
 sums only overcharges (vendor billed more than the recomputed value).
 
@@ -23,7 +23,7 @@ from collections.abc import Iterable
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
-import sympy
+from fractions import Fraction
 
 from app.agents.state import AuditState
 
@@ -117,10 +117,10 @@ def _lines(invoice: dict[str, Any], findings: list[dict[str, Any]]) -> tuple[lis
         if stated is None:
             findings.append(_unverifiable("DATA_LINE_TOTAL_MISSING", f"line_item[{idx}] line_total",
                                           f"{label} has no stated line total", severity="medium"))
-        # Exact symbolic product: SymPy rationals avoid any float rounding,
-        # then p/q division in Decimal space recovers the exact value.
-        product = sympy.Rational(str(qty)) * sympy.Rational(str(price))
-        expected = Decimal(int(product.p)) / Decimal(int(product.q))
+        # Exact rational product: no float rounding, then p/q division in Decimal
+        # space recovers the exact value.
+        product = Fraction(str(qty)) * Fraction(str(price))
+        expected = Decimal(product.numerator) / Decimal(product.denominator)
         amounts.append(stated if stated is not None else expected)
         if stated is not None and abs(stated - expected) > TOLERANCE:
             findings.append(_finding(

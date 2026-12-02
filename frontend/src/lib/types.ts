@@ -33,6 +33,10 @@ export interface Doc {
   status: string;
   error?: string | null;
   created_at: string;
+  recovery_status?: "" | "claimed" | "recovered" | "written_off";
+  recovered_amount?: number;
+  recovery_note?: string;
+  recovery_updated_at?: string | null;
 }
 
 export interface LineItem {
@@ -123,10 +127,14 @@ export interface Audit {
     po_overcharge?: number;
     normalized?: { invoice_date?: string; due_date?: string };
     review?: { decision: string; notes: string; reviewer_email: string; decided_at: string; self_review: boolean };
+    investigation_findings?: ControlFinding[];
+    investigation?: { vendor: string; trusted_invoices: number; checked: string[]; notes: string[] } | null;
     orchestration?: {
-      engine: "google-adk" | "sequential";
-      fallback_reason: string;
+      engine: string;
+      fallback_reason?: string;
       steps: { step: string; duration_ms: number }[];
+      decisions?: { step: number; agent: string; reason: string; handles: number[] }[];
+      messages?: { id: number; sender: string; to: string; topic: string; reason: string; status: string }[];
     };
     extraction_method?: string;
     extraction_confidence?: number;
@@ -167,6 +175,13 @@ export interface Summary {
   compliance_score: number;
   total_savings: number;
   documents_processed: number;
+  claimed_amount: number;
+  claimed_invoices: number;
+  recovered_amount: number;
+  recovered_invoices: number;
+  written_off_amount: number;
+  open_amount: number;
+  plan_tier: string;
 }
 
 export interface TrendPoint {
@@ -217,6 +232,7 @@ export interface Usage {
   seats_used: number;
   seat_limit: number | null;
   require_2fa: boolean;
+  billing_status: string; // Paddle subscription status, "" when billed manually
 }
 
 // finance controls

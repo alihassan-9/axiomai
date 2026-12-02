@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   BarChart3, BookOpen, ClipboardCheck, FileText, Landmark, LayoutDashboard, LogOut, Menu,
-  Settings, Shield, ShieldCheck, Upload, X,
+  Plug, Settings, Shield, ShieldCheck, Upload, X,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -26,6 +26,7 @@ const MENU = [
   { href: "/reports", label: "Reports", icon: BarChart3 },
 ];
 const GENERAL = [
+  { href: "/integrations", label: "Integrations", icon: Plug, adminOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/admin", label: "Admin", icon: Shield, adminOnly: true },
 ];
@@ -108,7 +109,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Upload className="h-4 w-4" /> Upload invoices
       </Link>
 
-      <nav className="mt-6 flex-1 space-y-1 overflow-y-auto">
+      <nav className="no-scrollbar mt-6 flex-1 space-y-1 overflow-y-auto">
         {MENU.map((item) => <NavLink key={item.href} {...item} />)}
         <div className="mx-3 my-4 h-px bg-brand-200/70" />
         {GENERAL.filter((i) => !i.adminOnly || user.role === "admin").map((item) => <NavLink key={item.href} {...item} />)}

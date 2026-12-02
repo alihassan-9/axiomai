@@ -9,16 +9,22 @@ const supabaseWs = supabase.replace(/^https:/, "wss:");
  * defence against a script-injection bug is this policy: scripts load only from this
  * site, and the page can only talk to this site and Supabase (Google sign-in), so
  * injected code could not send a stolen token anywhere. Next.js needs inline
- * scripts; development also needs eval for hot reload.
+ * scripts; development also needs eval for hot reload. Paddle (the payment page on
+ * the Admin page) is allowed by its exact hosts only.
  */
+const paddle = {
+  script: "https://cdn.paddle.com",
+  frame: "https://buy.paddle.com https://sandbox-buy.paddle.com",
+  connect: "https://*.paddle.com",
+};
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' ${paddle.script}${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self'${supabase ? ` ${supabase} ${supabaseWs}` : ""}${isDev ? " ws: http://localhost:*" : ""}`,
-  "frame-src 'self' blob:", // the invoice preview is served from this site's /api path
+  `connect-src 'self' ${paddle.connect}${supabase ? ` ${supabase} ${supabaseWs}` : ""}${isDev ? " ws: http://localhost:*" : ""}`,
+  `frame-src 'self' blob: ${paddle.frame}`, // invoice preview (this site's /api path) and Paddle checkout
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

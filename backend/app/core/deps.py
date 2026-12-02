@@ -78,3 +78,24 @@ def require_roles(*roles: UserRole):
 require_admin = require_roles()  # admin only
 require_analyst = require_roles(UserRole.analyst)  # analyst or admin
 require_any = require_roles(UserRole.analyst, UserRole.viewer)  # any authenticated role
+
+
+def require_api_key(scope: str):
+    """Dependency for system-to-system endpoints: a valid, unrevoked workspace API key
+    with ``scope``, sent as ``X-Api-Key: axk_...`` or ``Authorization: Bearer axk_...``."""
+    from app.services import api_keys
+
+    async def dependency(request: Request, db: AsyncSession = Depends(get_db)) -> "api_keys.ApiPrincipal":
+        raw = request.headers.get("x-api-key", "")
+        auth = request.headers.get("authorization", "")
+        if not raw and auth.lower().startswith("bearer axk_"):
+            raw = auth[7:]
+        principal = await api_keys.authenticate(db, raw.strip())
+        if principal is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing, invalid or revoked API key",
+                                headers={"WWW-Authenticate": "Bearer"})
+        if scope not in principal.scopes:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"This API key does not have the '{scope}' permission")
+        return principal
+
+    return dependency

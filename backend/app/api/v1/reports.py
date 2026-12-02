@@ -4,14 +4,16 @@ import io
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.plans import effective_plan
 from app.core.deps import CurrentUser, get_current_user
-from app.models import Audit, AuditStatus, Document, DocumentStatus, Violation
+from app.models import Audit, AuditStatus, Document, DocumentStatus, Organisation, Violation
 from app.schemas import SummaryReport, TrendPoint
+from app.services import value_report
 from app.services.report_queries import latest_completed_audit_ids
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -38,9 +40,26 @@ async def summary(user: CurrentUser = Depends(get_current_user),
             ~Audit.id.in_(select(Violation.audit_id).where(Violation.org_id == org)))
     )).scalar_one()
     score = round(100.0 * clean / completed, 1) if completed else 100.0
+    # Recovery funnel over each invoice's latest audit with money found.
+    funnel = {status: (float(amount or 0.0), int(count), float(recovered or 0.0)) for status, amount, count, recovered in (
+        await db.execute(
+            select(Document.recovery_status, func.sum(Audit.savings_amount), func.count(Audit.id),
+                   func.sum(Document.recovered_amount))
+            .join(Document, Document.id == Audit.doc_id)
+            .where(Audit.id.in_(latest_completed_audit_ids(org)), Audit.savings_amount > 0,
+                   Document.status != DocumentStatus.deleted)
+            .group_by(Document.recovery_status))).all()}
+    workspace = (await db.execute(select(Organisation).where(Organisation.id == org))).scalar_one_or_none()
+    plan = effective_plan(workspace.plan_tier, workspace.trial_ends_at) if workspace else ""
     return SummaryReport(total_audits=total, completed_audits=completed, failed_audits=failed,
                          total_violations=violations, compliance_score=score,
-                         total_savings=round(float(savings), 2), documents_processed=documents)
+                         total_savings=round(float(savings), 2), documents_processed=documents,
+                         claimed_amount=round(funnel.get("claimed", (0, 0, 0))[0], 2),
+                         claimed_invoices=funnel.get("claimed", (0, 0, 0))[1],
+                         recovered_amount=round(funnel.get("recovered", (0, 0, 0))[2], 2),
+                         recovered_invoices=funnel.get("recovered", (0, 0, 0))[1],
+                         written_off_amount=round(funnel.get("written_off", (0, 0, 0))[0], 2),
+                         open_amount=round(funnel.get("", (0, 0, 0))[0], 2), plan_tier=plan or "")
 
 
 @router.get("/trends", response_model=list[TrendPoint])
@@ -117,3 +136,15 @@ async def export_report(days: int = 30, user: CurrentUser = Depends(get_current_
     buffer.seek(0)
     return StreamingResponse(iter([buffer.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": "attachment; filename=audits-export.csv"})
+
+
+@router.get("/value")
+async def value(days: int = 30, format: str = "pdf", user: CurrentUser = Depends(get_current_user),
+                db: AsyncSession = Depends(get_db)):
+    """One-page value report for management: money found and recovered, problems, vendors."""
+    report = await value_report.build(db, user.org_id, days)
+    if format == "json":
+        return report
+    pdf = value_report.render_pdf(report)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename=axiom-value-report-{report['until']}.pdf"})

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Plus, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, FileText, ListChecks, Plus, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { api, apiError } from "@/lib/api";
 import type { Doc, Policy, PolicyRule } from "@/lib/types";
 import { AppShell, PageHeader } from "@/components/app-shell";
@@ -61,7 +61,7 @@ function PolicyDocuments() {
   const policyDocs = (docs.data ?? []).filter((d) => d.type === "policy");
 
   return (
-    <Card className="mb-6">
+    <Card className="h-full">
       <CardHeader title="Policy documents"
         subtitle="Upload your expense or purchasing policy as a PDF. Axiom checks invoices against it and quotes the clause it applies." />
       <div className="space-y-3 p-5">
@@ -159,6 +159,18 @@ export default function CompliancePage() {
   const [draftDescription, setDraftDescription] = useState("");
   const [rules, setRules] = useState<PolicyRule[]>([{ ...EMPTY_RULE }]);
 
+  const docs = useQuery({
+    queryKey: ["documents"],
+    queryFn: async () => (await api.get<Doc[]>("/documents")).data,
+  });
+  const all = policies.data ?? [];
+  const stats = [
+    { label: "Policies", value: all.length, icon: ShieldCheck },
+    { label: "Active", value: all.filter((p) => p.is_active).length, icon: CheckCircle2 },
+    { label: "Rules in force", value: all.filter((p) => p.is_active).reduce((n, p) => n + (p.rule_json.rules?.length ?? 0), 0), icon: ListChecks },
+    { label: "Policy documents", value: (docs.data ?? []).filter((d) => d.type === "policy").length, icon: FileText },
+  ];
+
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ["policies"] });
 
   const create = useMutation({
@@ -184,11 +196,25 @@ export default function CompliancePage() {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-3xl">
       <PageHeader title="Spending" accent="policies" subtitle="Rules Axiom applies to every invoice it checks." />
 
-      <PolicyDocuments />
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {stats.map(({ label, value, icon: Icon }) => (
+          <Card key={label} className="flex items-center gap-4 p-5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-50 text-accent-700">
+              <Icon className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-2xl font-semibold tracking-tight text-brand-900">
+                {policies.isLoading ? "–" : value}
+              </div>
+              <div className="truncate text-xs text-brand-500">{label}</div>
+            </div>
+          </Card>
+        ))}
+      </div>
 
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <Card>
         <CardHeader title="Create policy" subtitle="Rules describe the violation condition" />
         <div className="space-y-4 p-5">
@@ -222,13 +248,17 @@ export default function CompliancePage() {
         </div>
       </Card>
 
-      <div className="mt-6 space-y-4">
+      <PolicyDocuments />
+      </div>
+
+      <h2 className="mb-4 mt-10 text-lg font-semibold tracking-tight text-brand-900">Saved policies</h2>
+      <div className="grid gap-4 lg:grid-cols-2">
         {policies.isLoading ? (
-          <div className="flex justify-center py-10"><Spinner /></div>
-        ) : policies.data?.length ? (
-          policies.data.map((p) => (
+          <div className="flex justify-center py-10 lg:col-span-2"><Spinner /></div>
+        ) : all.length ? (
+          all.map((p) => (
             <Card key={p.id}>
-              <div className="flex items-start justify-between p-5">
+              <div className="flex items-start justify-between gap-4 p-5">
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-semibold">{p.name}</h3>
@@ -259,9 +289,8 @@ export default function CompliancePage() {
             </Card>
           ))
         ) : (
-          <Card><EmptyState title="No spending rules yet" hint="Create a rule above, or upload your policy document." /></Card>
+          <Card className="lg:col-span-2"><EmptyState title="No spending rules yet" hint="Create a rule above, or upload your policy document." /></Card>
         )}
-      </div>
       </div>
     </AppShell>
   );

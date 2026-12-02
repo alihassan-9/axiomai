@@ -164,6 +164,8 @@ class OrgVectorStore:
             self._write(vectors, kept)  # stored vectors reused: no re-embedding needed
 
     def search(self, query: str, k: int = 5) -> list[Chunk]:
+        if not os.path.exists(self._index_path):
+            return []  # no policy document indexed: skip the lock, the disk and FAISS
         import faiss
         with _lock, self._file_lock:
             index, chunks = self._load()

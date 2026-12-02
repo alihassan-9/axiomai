@@ -7,7 +7,7 @@
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
-![Google ADK](https://img.shields.io/badge/Google_ADK-7--agent_pipeline-4285F4?logo=google&logoColor=white)
+![Agents](https://img.shields.io/badge/Multi--agent-coordinator_%2B_8_agents-4285F4)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green)
@@ -53,7 +53,7 @@ accounting-system connections (QuickBooks, Xero and others) are not built yet.
 
 ## How it works (technical)
 
-Neural extraction (OCR + LLM) reads the document, symbolic math (SymPy/Decimal) recomputes every
+Neural extraction (OCR + LLM) reads the document, exact math (rational/Decimal) recomputes every
 figure, finance controls match it against your vendors, orders and tax rules, and RAG over your
 policy documents flags compliance issues, all with line-level citations.
 
@@ -64,7 +64,7 @@ policy documents flags compliance issues, all with line-level citations.
 | Frontend | Next.js 16 (App Router, React 19, Tailwind v4), TanStack Query, Zustand, Recharts |
 | API | FastAPI (Python 3.11, async SQLAlchemy 2.0), JWT + RBAC, SSE streaming |
 | Workers | Celery + Redis (audit pipeline, policy indexing) |
-| AI | Google ADK 7-agent pipeline, Ollama (Llama 3.1 + bge-m3), SymPy, FAISS, Tesseract |
+| AI | Multi-agent coordinator (8 agents, shared case board, memory), Ollama (Llama 3.1 + bge-m3), exact rational arithmetic, FAISS, Tesseract |
 | Data | PostgreSQL 16, Redis 7, MinIO (S3), per-org FAISS vector indexes |
 | Ops | Docker Compose, GitHub Actions CI, structured logging |
 
@@ -200,20 +200,29 @@ Postgres or a Supabase pooler; leave `SUPABASE_URL` blank to disable Google sign
 | Google sign-in returns to login | In Supabase → Auth → URL Configuration add `http://localhost:3000/auth/callback` and set Site URL `http://localhost:3000`. |
 | Messy invoice extracts 0 line items | Expected offline start Ollama (`ollama pull llama3.1`) so the LLM extraction path runs. |
 
-## The 7-agent pipeline
+## The agents
 
-Orchestrated by a Google ADK `SequentialAgent` (a plain sequential loop if ADK is unavailable;
-every audit records which engine ran). Agents share one state and stream progress via Redis to SSE:
+There is no fixed line from input to output. A **coordinator** looks at the case after every
+step and decides which agent works next: baseline checks first, then whichever agent another
+agent has asked for help, then risk and the report. Agents work on a shared **case board** but
+see only the facts they declared and may change only the facts they own; they talk through
+**messages** the board checks and stamps. Every decision is kept in a hash-chained journal,
+shown on the audit page under "How the agents worked". Progress streams via Redis to SSE.
 
 1. **Extraction**: pdfplumber/Tesseract + optional LLM, scored by grounding against the source text
-2. **Math Audit**: exact Decimal/SymPy recomputation of lines, subtotal, discount, freight, tax and
+2. **Math Audit**: exact Decimal/rational recomputation of lines, subtotal, discount, freight, tax and
    withholding; missing data is reported as "cannot verify", never as a pass
 3. **Controls**: duplicates, vendor master, three-way match (PO and goods receipt), tax rates and
    tax IDs, dates, currency, anomaly and fraud signals
 4. **Policy Compliance**: deterministic rule engine + FAISS RAG; RAG findings must quote real policy text
-5. **Correction**: an LLM re-read when math fails on low-confidence data, stored as a proposal only
-6. **Risk & Review**: materiality in base currency, transparent risk score, routing to the human review queue
-7. **Report**: deterministic report with findings, scope (what was not checked) and limitations;
+5. **Correction** (on request from Math): an LLM re-read when math fails on low-confidence data,
+   stored as a proposal only
+6. **Investigator** (on request from Controls): compares the invoice with long-term memory:
+   an account confirmed as fraud or shared with another vendor, a new account for this vendor,
+   a price above every earlier one or creeping up in small steps, a vendor back after a year of
+   silence, a vendor with confirmed problems
+7. **Risk & Review**: materiality in base currency, transparent risk score, routing to the human review queue
+8. **Report**: deterministic report with findings, scope (what was not checked) and limitations;
    an optional LLM summary is kept only if every number in it is verified
 
 ## Documentation

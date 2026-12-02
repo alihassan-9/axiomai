@@ -1,7 +1,7 @@
-"""Shared state passed between agents: this is the Google ADK session state.
+"""The facts of one case, held on the case board (app.agents.board).
 
-ADK keeps it under ``session.state["audit"]``; each workflow agent reads it,
-mutates its slice, and writes it back via an event ``state_delta``.
+No agent sees all of it: the coordinator gives each agent a scoped copy of only
+the keys it declared, and accepts back only changes to the keys it owns.
 """
 from typing import Any, TypedDict
 
@@ -60,13 +60,19 @@ class AuditState(TypedDict, total=False):
     po_overcharge: float
     exempt_categories: list[str]  # invoice categories the tax rules make exempt or zero-rated
 
+    # Investigator agent (memory: the vendor's trusted history and earlier reviews)
+    investigation_findings: list[dict[str, Any]]
+    investigation: dict[str, Any]  # {"vendor", "trusted_invoices", "checked", "notes", "escalations"}
+
     # Risk & Review agent
     math_status: str  # arithmetic only: verified | incomplete | discrepancies_found
     risk: dict[str, Any]  # score, level, breakdown, materiality, fx_rate, largest_exposure_base
 
     # Orchestrator record (written on every run)
     trace: list[dict[str, Any]]  # [{"step", "duration_ms"}] in execution order
-    orchestration: dict[str, Any]  # {"engine": "google-adk"|"sequential", "fallback_reason", "steps"}
+    # {"engine": "coordinator", "steps", "decisions" (hash-chained journal), "messages",
+    #  "rejected_messages", "journal_hash"}; see app.agents.orchestrator
+    orchestration: dict[str, Any]
 
     # Errors
     error: str

@@ -91,6 +91,16 @@ CODES: dict[str, Code] = {
     "COI_EMPLOYEE_BANK": Code("conflict", "signal", "critical", "Payee bank account belongs to an employee"),
     "COI_EMPLOYEE_TAXID": Code("conflict", "signal", "critical", "Vendor tax ID belongs to an employee"),
     "COI_EMPLOYEE_NAME": Code("conflict", "signal", "high", "Vendor name matches an employee"),
+    # Memory (investigator agent): this invoice against the vendor's trusted history
+    "MEM_BANK_NEW": Code("memory", "signal", "high", "Bank account not used on this vendor's earlier invoices"),
+    "MEM_PRICE_ABOVE_HISTORY": Code("memory", "signal", "medium", "Unit price above this vendor's earlier prices"),
+    "MEM_VENDOR_CONFIRMED_ISSUES": Code("memory", "signal", "medium",
+                                        "Reviewers confirmed problems with this vendor before"),
+    "MEM_BANK_SHARED": Code("memory", "signal", "high", "Bank account also used by another vendor"),
+    "MEM_BANK_FLAGGED": Code("memory", "signal", "critical",
+                             "Bank account was on an invoice confirmed as a problem"),
+    "MEM_PRICE_CREEP": Code("memory", "signal", "medium", "Unit price crept up across earlier invoices"),
+    "MEM_DORMANT_VENDOR": Code("memory", "signal", "medium", "Vendor billing again after a long silence"),
 }
 
 
