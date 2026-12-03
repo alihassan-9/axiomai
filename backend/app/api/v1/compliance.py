@@ -1,6 +1,6 @@
-"""API 4 — Compliance & Policy (/api/v1/compliance)."""
+"""API 4: Compliance & Policy (/api/v1/compliance)."""
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.policy_compliance import _evaluate_rule
@@ -70,6 +70,10 @@ async def delete_policy(policy_id: str, request: Request,
                         user: CurrentUser = Depends(require_analyst),
                         db: AsyncSession = Depends(get_db)):
     policy = await _get_owned_policy(policy_id, user, db)
+    # Past findings keep their policy name and rule in detail_json; only the foreign
+    # key is cleared, otherwise the delete fails once any audit has cited this policy.
+    await db.execute(update(Violation).where(Violation.org_id == user.org_id,
+                                             Violation.rule_id == policy_id).values(rule_id=None))
     await db.delete(policy)
     await audit_trail.record(db, org_id=user.org_id, user_id=user.id, action="policy.delete",
                              entity="policy", entity_id=policy_id,

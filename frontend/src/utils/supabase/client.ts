@@ -15,7 +15,7 @@ export const supabase = createClient(url, key, {
 /** Start Google OAuth; Supabase redirects back to /auth/callback to finish. */
 export async function signInWithGoogle() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
-    throw new Error("Google sign-in isn't configured — set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.");
+    throw new Error("Google sign-in isn't configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.");
   }
   const { error } = await supabase.auth.signInWithOAuth({
     provider: "google",

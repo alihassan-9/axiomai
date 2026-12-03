@@ -1,6 +1,6 @@
 """Redis client factory with an in-process fake backend for local dev.
 
-Set ``REDIS_URL=memory://`` to use fakeredis — a pure-Python Redis emulator that
+Set ``REDIS_URL=memory://`` to use fakeredis - a pure-Python Redis emulator that
 needs no server, no Docker, and no cloud. Any other URL connects to a real Redis,
 so production is unaffected.
 

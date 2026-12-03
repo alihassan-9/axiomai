@@ -1,8 +1,8 @@
 # API
-fastapi==0.115.6
+fastapi==0.165.0
 uvicorn[standard]==0.34.0
 gunicorn==22.0.0
-python-multipart==0.0.9
+python-multipart==0.0.34
 sse-starlette==2.1.2
 
 # Data layer
@@ -14,39 +14,38 @@ redis==5.0.7
 fakeredis==2.36.1  # in-process Redis for local dev (REDIS_URL=memory://)
 
 # Auth / security
-python-jose[cryptography]==3.3.0
+python-jose[cryptography]==3.5.0
+# Encryption at rest (app.core.crypto); already required by python-jose, pinned because the app imports it.
+cryptography==50.0.2
 passlib[bcrypt]==1.7.4
-# passlib 1.7.4 reads bcrypt.__about__.__version__, removed in bcrypt>=4.1 — pin to 4.0.x.
+# passlib 1.7.4 reads bcrypt.__about__.__version__, removed in bcrypt>=4.1 - pin to 4.0.x.
 bcrypt==4.0.1
-pydantic==2.8.2
-pydantic-settings==2.6.1
+pydantic==2.14.4
+pydantic-settings==2.16.3
 email-validator==2.2.0
 
 # Storage
+filelock==4.3.2  # cross-process lock for the FAISS index (API and Celery workers)
 minio==7.2.7
 
 # Task queue
 celery==5.4.0
 
 # Document processing
-pdfplumber==0.11.1
+pdfplumber==0.11.11
 PyMuPDF==1.24.7
 pdf2image==1.17.0
 pytesseract==0.3.10
-Pillow==10.4.0
+Pillow==13.0.0
 
-# Agents — Google Agent Development Kit (orchestration: session/events/state)
-google-adk==0.3.0
+# Agents - Google Agent Development Kit (orchestration: session/events/state)
 
 # AI / RAG
-langchain==0.2.11
-langchain-community==0.2.10
-langchain-text-splitters==0.2.2
+langchain-text-splitters==1.2.0
 faiss-cpu==1.8.0.post1
 httpx==0.28.1
 
 # Symbolic math
-sympy==1.12.1
 
 # Reporting
 reportlab==4.2.2

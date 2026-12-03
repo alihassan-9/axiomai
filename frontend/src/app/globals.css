@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  --background: #eef0f5;
-  --foreground: #1c1b2a;
+  --background: #f4f4f1;
+  --foreground: #161616;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @theme inline {
@@ -12,63 +13,209 @@
   --font-mono: var(--font-geist-mono);
   --font-serif: var(--font-serif);
 
-  /* Soft "cloudy" slate brand ramp — muted, premium, light */
-  --color-brand-50: #f6f7f9;
-  --color-brand-100: #ebedf2;
-  --color-brand-200: #d8dbe4;
-  --color-brand-300: #b9bfce;
-  --color-brand-400: #9097ad;
-  --color-brand-500: #6e7590;
-  --color-brand-600: #5a6178;
-  --color-brand-700: #494f63;
-  --color-brand-800: #3e4254;
-  --color-brand-900: #353845;
-  --color-brand-950: #24262f;
+  /* "Ink & Volt" theme.
+     Ink (brand-*): a true neutral ramp, near-black ink on soft grey.
+     Volt (accent-*): lime for primary actions, active states and highlights.
+       accent-400/500 are FILLS and always take ink text (brand-950), never white.
+       accent-600/700 are the deep greens to use for accent text on light backgrounds.
+     Iris: purple used only for charts, so data reads apart from actions. */
+  --color-brand-50: #f6f6f3;
+  --color-brand-100: #eeeeeb;
+  --color-brand-200: #e2e2de;
+  --color-brand-300: #c8c8c3;
+  --color-brand-400: #9f9f99;
+  --color-brand-500: #72726c;
+  --color-brand-600: #55554f;
+  --color-brand-700: #3b3b37;
+  --color-brand-800: #252523;
+  --color-brand-900: #161616;
+  --color-brand-950: #0b0b0b;
+
+  --color-accent-50: #f8fde8;
+  --color-accent-100: #effbc8;
+  --color-accent-200: #e1f794;
+  --color-accent-300: #d6f65c;
+  --color-accent-400: #cdf33d;
+  --color-accent-500: #c6f02b;
+  --color-accent-600: #4d7c0f;
+  --color-accent-700: #3f6212;
+
+  --color-iris-50: #f7f2ff;
+  --color-iris-100: #efe5ff;
+  --color-iris-200: #dccaff;
+  --color-iris-300: #c4a1ff;
+  --color-iris-500: #8b3dff;
+  --color-iris-600: #7424f0;
+  --color-iris-700: #5b16c4;
+
+  --color-vermilion-400: #ff7a5c;
+  --color-vermilion-500: #ff5a3c;
+
+  --color-canvas: #f4f4f1;
+  --color-surface: #ebebe7;
 }
 
+html { scroll-behavior: smooth; }
+
+/* Minimal scrollbar: a thin rounded line, no track, no arrow buttons.
+   Chromium/Safari use the ::-webkit-* rules; Firefox gets the standard properties
+   (set only there, because in Chrome they would override the custom thumb). */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-thumb {
+  background: rgba(22, 22, 22, 0.2);
+  border-radius: 9999px;
+  transition: background 0.2s;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(22, 22, 22, 0.55); }
+@supports (-moz-appearance: none) {
+  * { scrollbar-width: thin; scrollbar-color: rgba(22, 22, 22, 0.25) transparent; }
+}
+
+/* Scrollable without a visible bar (the app sidebar). */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
 body {
-  /* Calm, near-white canvas with a faint slate tint so white cards read crisply */
   background:
-    radial-gradient(1100px 600px at 100% -5%, #e9ebf2 0%, transparent 55%),
-    linear-gradient(180deg, #f3f4f7 0%, #eceef2 100%);
+    radial-gradient(1100px 650px at 85% -10%, #eef9cf 0%, transparent 60%),
+    linear-gradient(180deg, #f7f7f5 0%, #efefec 100%);
   background-attachment: fixed;
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
-/* Reusable frosted-glass surface */
-@utility glass {
-  border: 1px solid rgb(255 255 255 / 0.6);
-  background-color: rgb(255 255 255 / 0.55);
-  box-shadow: 0 8px 30px rgb(91 60 139 / 0.08);
-  backdrop-filter: blur(16px);
+::selection { background: var(--color-accent-500); color: #0b0b0b; }
+
+/* ------------------------------------------------------------------ shared primitives */
+/* Lime call to action with ink text and an inner highlight */
+.btn-ember {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #d8f763 0%, #c6f02b 60%, #b9e61c 100%);
+  color: #0b0b0b; font-weight: 500;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(22, 22, 22, 0.06), 0 10px 24px -12px rgba(120, 160, 0, 0.7);
+  transition: transform 0.4s var(--ease-out), box-shadow 0.4s var(--ease-out), filter 0.3s;
+}
+.btn-ember:hover { transform: translateY(-1px); filter: brightness(1.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(22, 22, 22, 0.06), 0 16px 30px -12px rgba(120, 160, 0, 0.75); }
+.btn-ember:active { transform: translateY(0) scale(0.98); }
+.btn-ember svg { transition: transform 0.4s var(--ease-out); }
+.btn-ember:hover svg { transform: translateX(3px); }
+
+/* Soft white card used across the landing and the app */
+.card-soft {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(22, 22, 22, 0.07);
+  border-radius: 28px;
+  box-shadow: 0 1px 2px rgba(22, 22, 22, 0.04), 0 24px 60px -36px rgba(22, 22, 22, 0.28);
+  backdrop-filter: blur(12px);
 }
 
-/* Crisp elevated card surfaces — clean white with a fine border + real depth */
-@utility neu {
-  background-color: #ffffff;
-  border: 1px solid rgba(226, 224, 238, 0.9);
-  box-shadow: 0 1px 2px rgba(20, 18, 45, 0.04), 0 14px 30px -16px rgba(20, 18, 45, 0.20);
-}
-@utility neu-sm {
-  background-color: #ffffff;
-  border: 1px solid rgba(226, 224, 238, 0.9);
-  box-shadow: 0 1px 2px rgba(20, 18, 45, 0.05);
-}
-@utility neu-inset {
-  background-color: #f4f4f9;
-  border: 1px solid rgba(224, 223, 236, 0.8);
+/* Floating outlined pill with an icon */
+.chip {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  border-radius: 9999px; background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(22, 22, 22, 0.09);
+  padding: 0.45rem 1rem; font-size: 0.875rem; color: #3b3b37; white-space: nowrap;
+  box-shadow: 0 6px 18px -12px rgba(22, 22, 22, 0.3);
 }
 
-/* Entrance + live animations */
+/* Eyebrow: lime dot (ink ring) + label */
+.eyebrow { display: inline-flex; align-items: center; gap: 0.75rem; font-size: 1.05rem; font-weight: 500; color: #161616; }
+.eyebrow::before { content: ""; width: 9px; height: 9px; border-radius: 9999px; background: var(--color-accent-500); box-shadow: 0 0 0 1.5px #161616; }
+
+/* Two-tone display headline: first line ink, second line muted */
+.display { font-weight: 300; letter-spacing: -0.035em; line-height: 1.02; color: #1c1c1b; }
+.display .muted { color: #8a8a84; }
+
+/* ------------------------------------------------------------------ motion */
 @keyframes rise {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.rise { animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.rise { animation: rise 0.6s var(--ease-out) both; }
+
+/* Scroll reveal: elements fade, lift and un-blur when they enter the viewport */
+.reveal { opacity: 0; transform: translateY(28px); filter: blur(6px);
+  transition: opacity 0.9s var(--ease-out), transform 0.9s var(--ease-out), filter 0.9s var(--ease-out);
+  transition-delay: var(--d, 0ms); }
+.reveal.is-in { opacity: 1; transform: none; filter: none; }
+@media (scripting: none) { .reveal { opacity: 1; transform: none; filter: none; } }
 
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.35; transform: scale(0.75); }
 }
 .pulse-dot { animation: pulse-dot 1.5s ease-in-out infinite; }
+
+@keyframes float-y { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.float { animation: float-y 6s ease-in-out infinite; animation-delay: var(--fd, 0s); }
+
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+.spin-slow { animation: spin-slow 90s linear infinite; }
+
+@keyframes typing { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+.typing span { animation: typing 1.2s infinite; }
+.typing span:nth-child(2) { animation-delay: 0.15s; }
+.typing span:nth-child(3) { animation-delay: 0.3s; }
+
+/* Use-case carousel: content slides in from the right on change */
+@keyframes uc-in { from { opacity: 0; transform: translateX(36px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+.uc-in { animation: uc-in 0.8s var(--ease-out) both; }
+
+/* Soft lime dotted field behind the use cases */
+.dot-field {
+  background-color: #f1f8da;
+  background-image:
+    radial-gradient(circle, rgba(22, 22, 22, 0.16) 1.4px, transparent 2px),
+    radial-gradient(ellipse at 50% 0%, #fbfef0 0%, transparent 70%);
+  background-size: 26px 26px, 100% 100%;
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.marquee { animation: marquee 60s linear infinite; }
+
+/* Dot fields with depth: a perspective floor of fine dots receding to a horizon, plus a nearer layer
+   of larger dots that drifts with scroll (--py set by <DotDepth>). */
+.depth { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.depth-floor { position: absolute; left: -50%; right: -50%; bottom: -10%; height: 85%;
+  transform: perspective(700px) rotateX(64deg); transform-origin: 50% 100%;
+  background-image: radial-gradient(circle, rgba(22, 22, 22, 0.32) 1.3px, transparent 1.8px);
+  background-size: 26px 26px;
+  -webkit-mask-image: linear-gradient(to top, #000 10%, transparent 85%); mask-image: linear-gradient(to top, #000 10%, transparent 85%);
+  animation: floor-drift 14s linear infinite; }
+@keyframes floor-drift { to { background-position: 0 26px; } }
+.depth-near { position: absolute; inset: -20% 0; transform: translate3d(0, var(--py, 0px), 0);
+  background-image: radial-gradient(circle, rgba(22, 22, 22, 0.13) 2.2px, transparent 2.8px);
+  background-size: 58px 58px;
+  -webkit-mask-image: radial-gradient(ellipse at 70% 30%, #000 0%, transparent 60%); mask-image: radial-gradient(ellipse at 70% 30%, #000 0%, transparent 60%); }
+.depth-glow { position: absolute; width: 46vw; height: 46vw; max-width: 720px; max-height: 720px; border-radius: 9999px;
+  background: radial-gradient(circle, rgba(197, 245, 38, 0.38), transparent 65%); filter: blur(10px); }
+.depth-dark .depth-floor { background-image: radial-gradient(circle, rgba(197, 245, 38, 0.5) 1.3px, transparent 1.8px); }
+.depth-dark .depth-near { background-image: radial-gradient(circle, rgba(255, 255, 255, 0.12) 2.2px, transparent 2.8px); }
+
+/* Loaders: equaliser bars (inline) and a sweeping bar (full page) */
+@keyframes eq { 0%, 100% { transform: scaleY(0.35); } 50% { transform: scaleY(1); } }
+.loader-bars > span { animation: eq 0.9s ease-in-out infinite; }
+.loader-bars > span:nth-child(2) { animation-delay: 0.15s; }
+.loader-bars > span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes sweep { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+.loader-sweep { animation: sweep 1.15s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .marquee, .rise, .pulse-dot, .float, .spin-slow, .typing span, .uc-in, .depth-floor { animation: none; }
+  .depth-near { transform: none; }
+  .reveal { opacity: 1; transform: none; filter: none; transition: none; }
+}
+
+/* Keyboard focus that is always visible on the palette */
+:where(a, button, summary, input, select, textarea):focus-visible {
+  outline: 2px solid var(--color-accent-500);
+  outline-offset: 2px;
+}

@@ -1,0 +1,30 @@
+audit_id,sample-GT20
+vendor,Apex Industrial Parts
+invoice_number,INV-AP-2020
+invoice_date,2026-06-11
+currency,USD
+grand_total,1284.0
+overall_result,discrepancies_found
+risk_score,44
+materiality,100.0
+detected_overcharge,0.0
+review_required,True
+review_decision,pending
+reviewer,
+orchestration,sequential
+
+code,category,kind,severity,material,check,citation,expected,actual,delta,amount_at_risk,amount_at_risk_base,policy,source
+GRN_MISSING,matching,discrepancy,high,True,No goods receipt for the PO,no goods receipt recorded against PO PO-1003,,,,1284.0,1284.0,,controls
+ANOM_UNUSUAL_AMOUNT,anomaly,signal,medium,True,Amount unusual for this vendor,"total 1,284.00 against a median of 350.50 over 5 earlier invoices",,,,933.5,933.5,,controls
+
+scope_area,status,detail
+arithmetic,performed,1 line item(s); result verified
+dates,performed,issue date 2026-06-11
+currency,performed,USD (base USD)
+duplicates,performed,compared with 7 earlier invoice(s) and file hashes
+vendor,performed,matched to Apex Industrial Parts
+three_way_match,performed,"PO PO-1003, 0 goods receipt(s)"
+tax_rules,performed,"US, 4 rule(s)"
+tax_id,performed,format check (US EIN); registration not confirmed with the tax authority
+anomalies,performed,5 earlier invoice(s) from this vendor
+policy,not_performed,0 active polic(ies)

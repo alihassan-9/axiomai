@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
@@ -63,7 +64,7 @@ export default function RegisterPage() {
               onChange={update("password")}
               className={`${fieldClass} pr-11`} placeholder="At least 8 characters" />
             <button type="button" onClick={() => setShow((s) => !s)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-400 hover:text-brand-600"
               aria-label={show ? "Hide password" : "Show password"}>
               {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
@@ -72,6 +73,11 @@ export default function RegisterPage() {
 
         <ErrorNote message={error} />
         <SubmitButton busy={busy} idle="Create workspace" busyLabel="Creating…" />
+        <p className="text-center text-xs text-brand-500">
+          By creating a workspace you agree to the{" "}
+          <Link href="/legal/terms" className="underline hover:text-brand-700">Terms of Service</Link> and{" "}
+          <Link href="/legal/privacy" className="underline hover:text-brand-700">Privacy Policy</Link>.
+        </p>
       </form>
     </AuthShell>
   );

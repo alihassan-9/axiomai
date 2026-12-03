@@ -6,14 +6,16 @@ from sqlalchemy import engine_from_config, pool
 
 from app.core.config import settings
 from app.core.database import Base
-import app.models  # noqa: F401 — register all models on Base.metadata
+import app.models  # noqa: F401 - register all models on Base.metadata
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+# configparser treats "%" as interpolation, and URL-encoded passwords contain it ("%40"
+# for "@"), so it is doubled here; get_main_option returns the original URL.
 config.set_main_option("sqlalchemy.url",
-                       os.environ.get("DATABASE_SYNC_URL", settings.database_sync_url))
+                       os.environ.get("DATABASE_SYNC_URL", settings.database_sync_url).replace("%", "%%"))
 target_metadata = Base.metadata
 
 

@@ -1,0 +1,275 @@
+%% Axiom AI — IEEE conference paper (IEEEtran).
+%% Compiles as-is on Overleaf (choose a blank IEEEtran/LaTeX project) or any TeX
+%% distribution. Replace the author block placeholders with your group details.
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Axiom AI: A Neuro-Symbolic Multi-Agent System for Explainable Invoice Auditing}
+
+\author{
+\IEEEauthorblockN{Group XX --- \textit{Member Names}}
+\IEEEauthorblockA{\textit{Generative AI Capstone Project} \\
+\textit{Department / Institution Name}\\
+City, Country \\
+emails}
+}
+
+\maketitle
+
+\begin{abstract}
+Finance teams lose time and money to vendor invoices that contain silent
+arithmetic errors, incorrect tax computations, and charges that violate internal
+expense policy. Reviewing each invoice manually against scattered policy documents
+is slow, repetitive, and inconsistent. We present \textbf{Axiom AI}, an end-to-end
+\emph{neuro-symbolic} multi-agent system that audits an invoice in seconds. A
+pipeline of five specialized agents, orchestrated with the Google Agent Development
+Kit (ADK), performs neural extraction of unstructured invoice PDFs (OCR and a local
+Large Language Model), exact \emph{symbolic} verification of every arithmetic
+relationship using rational arithmetic (SymPy/\texttt{Decimal}), and policy
+compliance checking through a deterministic rule engine combined with
+Retrieval-Augmented Generation (RAG) over the organization's own policy documents.
+The defining design principle is that the LLM extracts and explains while a symbolic
+engine decides correctness, which yields trustworthy, citable verdicts and bounds
+hallucination. We evaluate the system on a corpus of ten synthetic invoices and a
+ten-case functional test suite executed by a reproducible, offline harness. The
+suite passes 9/10 cases with 1 honestly-reported known limitation and 0 failures;
+the system recovers exact overcharges (e.g., \$45.00 and \$8.74) with line-level
+citations, scores 1.00 source-grounding on a clean invoice, and rejects fabricated
+values (grounding 0.00) at the correction gate. We discuss the architecture,
+prompt-engineering iterations, evaluation evidence, and limitations.
+\end{abstract}
+
+\begin{IEEEkeywords}
+generative AI, large language models, retrieval-augmented generation, neuro-symbolic
+AI, multi-agent systems, invoice auditing, symbolic verification, explainable AI
+\end{IEEEkeywords}
+
+\section{Introduction}
+Accounts-payable workflows depend on a human reading each vendor invoice and
+cross-checking its arithmetic and policy compliance line by line. These checks are
+small, frequent, and easy to miss, so organizations silently overpay and approve
+non-compliant spend. Pure Large Language Model (LLM) approaches are attractive for
+reading messy documents but are unsuitable as the \emph{authority} for a financial
+verdict: a model that ``helpfully'' normalizes a wrong total hides the very error an
+auditor must catch, and unsupported model assertions (hallucinations) are
+unacceptable in a compliance setting.
+
+We address this with a \emph{neuro-symbolic} design. The neural components (LLM and
+OCR) handle language and extraction; deterministic symbolic components (exact
+rational arithmetic and a rule engine) decide correctness. This separation makes the
+audit verdict trustworthy and fully traceable, and it allows the core verification to
+run reproducibly offline. Our contributions are:
+\begin{itemize}
+\item An end-to-end, multi-tenant SaaS system (Next.js front end, FastAPI back end)
+that audits invoice PDFs through a five-agent pipeline orchestrated with Google ADK.
+\item A neuro-symbolic verification method in which exact \texttt{Decimal}/SymPy
+recomputation, not the LLM, produces every arithmetic finding, each with a
+line-level citation.
+\item A hybrid compliance layer combining a deterministic rule engine with RAG over
+per-tenant policy documents, where model-derived findings must cite a policy quote
+and are capped in severity.
+\item A reproducible, offline evaluation harness and a discussion of grounding and
+hallucination controls, with results reported honestly including one known
+limitation.
+\end{itemize}
+
+\section{Background and Related Work}
+\textbf{LLM information extraction.} Instruction-tuned LLMs can map unstructured text
+to structured schemas via prompting~\cite{brown2020,wei2022}. We use a local model
+(Llama~3.1 via Ollama) at temperature~0 with JSON-mode output, but constrain it to
+copy values verbatim rather than compute them.
+
+\textbf{Retrieval-Augmented Generation (RAG).} RAG grounds model output in retrieved
+documents~\cite{lewis2020}. We embed policy documents (bge-m3) and retrieve top-$k$
+chunks with FAISS~\cite{johnson2019} to give the compliance evaluator natural-language
+policy context, requiring a quoted clause for each finding.
+
+\textbf{Neuro-symbolic AI.} Combining neural perception with symbolic
+reasoning~\cite{garcez2019} improves reliability where exactness matters. Our
+arithmetic verdicts use exact rational arithmetic (SymPy~\cite{meurer2017}) and
+\texttt{Decimal} quantization, so a one-cent discrepancy is detected without
+floating-point error.
+
+\textbf{Agentic orchestration.} We use the Google Agent Development Kit to compose a
+sequential team of specialist agents sharing typed state, with a no-framework
+fallback for robustness.
+
+\section{System Architecture}
+Figure~\ref{fig:arch} summarizes the data flow: \emph{documents} (invoice and policy
+PDFs) $\rightarrow$ \emph{processing} (OCR/LLM extraction) $\rightarrow$
+\emph{verification} (symbolic math, rule engine, RAG) $\rightarrow$ \emph{UI}
+$\rightarrow$ \emph{deployment}. The back end is an asynchronous FastAPI service with
+JWT authentication, role-based access control, multi-tenant isolation (every record
+carries an indexed \texttt{org\_id}), Server-Sent-Events progress streaming, and
+pluggable storage. Postgres (Supabase) stores eight core tables; documents are stored
+on a filesystem/S3 backend; a per-organization FAISS index stores policy embeddings.
+
+\begin{figure}[t]
+\centering
+\fbox{\parbox{0.92\linewidth}{\centering \vspace{2.2cm}
+\textit{[Insert architecture diagram:}\\
+documents $\rightarrow$ extraction (OCR+LLM) $\rightarrow$ math audit (SymPy)
+$\rightarrow$ policy (rules+RAG) $\rightarrow$ correction $\rightarrow$ report
+$\rightarrow$ UI $\rightarrow$ deployment\textit{]}
+\vspace{2.2cm}}}
+\caption{End-to-end neuro-symbolic audit pipeline.}
+\label{fig:arch}
+\end{figure}
+
+\section{Implementation}
+The pipeline comprises five agents sharing typed state:
+
+\textbf{Agent~1 --- Extraction.} A deterministic table/regex parser and an LLM
+extractor each produce structured invoice JSON; the system keeps whichever output is
+better \emph{grounded} in the source text (the fraction of extracted numbers that
+appear literally in the document). The LLM system prompt forbids computing or
+correcting values: ``copy them verbatim, even if they look wrong.''
+
+\textbf{Agent~2 --- Math Audit.} Every relationship --- line total
+($q \times p$), subtotal ($\sum$ line totals), tax ($\text{subtotal}\times r$), and
+grand total --- is recomputed with exact rationals and \texttt{Decimal}
+quantization. Discrepancies above a \$0.01 rounding tolerance are emitted with an
+exact delta and a citation, e.g., ``$8 \times \$30.00 = \$240.00$, invoice states
+\$285.00.'' This agent uses no LLM.
+
+\textbf{Agent~3 --- Policy Compliance.} A deterministic rule engine evaluates
+structured rules (\texttt{rule\_json}) to produce hard violations; a RAG path
+retrieves policy chunks and asks the LLM for violations, each requiring a
+\texttt{policy\_quote} and capped at \emph{medium} severity, so only the rule engine
+can raise \emph{high}/\emph{critical}.
+
+\textbf{Agent~4 --- Correction.} When math fails \emph{and} extraction confidence is
+low, a focused re-extraction is attempted. It is accepted only if it is at least as
+grounded as the original \emph{and} removes severe findings when the symbolic audit
+is re-run; otherwise it is rejected. This is the gate that blocks hallucinated
+``fixes.''
+
+\textbf{Agent~5 --- Report.} The LLM rewrites a deterministically generated template
+into a manager-readable narrative; the template is the fallback, so output is never
+empty and figures never drift.
+
+All LLM calls run at temperature~0 with JSON mode. Two prompt-engineering iterations
+were significant: (i) forbidding the extractor from ``correcting'' values stopped it
+from silently erasing a \$45 overcharge; (ii) requiring a quoted policy clause and
+capping severity stopped the RAG path from producing unsupported, over-confident
+violations.
+
+\section{Evaluation Methodology}
+We built a reproducible harness (\texttt{scripts/evaluate.py}) that runs the
+deterministic pipeline plus targeted unit checks over a corpus of ten synthetic
+invoices and reports an expected-vs-actual table. Because audit correctness derives
+from the symbolic engine rather than the model, the suite executes fully offline and
+deterministically; the single LLM-dependent case is reported as a known limitation
+rather than forced to pass. We assess functional correctness, source grounding,
+hallucination control, and prompt improvement.
+
+\section{Results and Discussion}
+Table~\ref{tab:cases} reports the ten functional test cases:
+\textbf{9 PASS, 1 KNOWN-LIMITATION, 0 FAIL}. Table~\ref{tab:corpus} reports the
+detected outcome for each invoice in the demo corpus.
+
+\begin{table*}[t]
+\caption{Functional Test Cases (\texttt{scripts/evaluate.py}): Expected vs. Actual}
+\label{tab:cases}
+\centering
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}p{0.5cm}p{4.6cm}p{3.4cm}p{4.0cm}p{1.7cm}@{}}
+\toprule
+\textbf{TC} & \textbf{Scenario} & \textbf{Technique} & \textbf{Expected = Actual} & \textbf{Status}\\
+\midrule
+TC1 & Clean invoice, arithmetic correct & Symbolic math audit & 0 discrepancies, \$0.00 & PASS\\
+TC2 & Line-item overcharge ($8\times30{=}240$, billed 285) & Symbolic math audit & 1 discrepancy, \$45.00 overcharge & PASS\\
+TC3 & Tax miscalculation ($380\times8\%{=}30.40$, billed 39.14) & Symbolic math audit & tax discrepancy, \$8.74 & PASS\\
+TC4 & Policy: line over \$500 cap (software \$660) & Rule engine (deterministic) & math OK, 1 violation flagged & PASS\\
+TC5 & Messy free-text layout (no table grid) & Extraction (LLM fallback) & expected LLM=2 lines; offline parser=0 & KNOWN-LIMIT.\\
+TC6 & Rounding tolerance ($\leq$\$0.01 ignored) & Symbolic math audit & 0 discrepancies & PASS\\
+TC7 & Grand-total mismatch (100 vs billed 120) & Symbolic math audit & critical, $\Delta$\,+20.00, \$20.00 & PASS\\
+TC8 & Source grounding of extracted numbers & Grounding-confidence score & confidence $1.00$ ($\geq 0.90$) & PASS\\
+TC9 & Hallucination guard (fabricated values) & Grounding gate (Correction) & confidence $0.00 \Rightarrow$ rejected & PASS\\
+TC10 & Invoice-level conditional rule (\texttt{when} vendor) & Rule engine (deterministic) & 1 violation flagged & PASS\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table}[t]
+\caption{Demo Invoice Corpus: Detected Outcome}
+\label{tab:corpus}
+\centering
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}p{3.5cm}p{4.3cm}@{}}
+\toprule
+\textbf{Invoice} & \textbf{Detected outcome}\\
+\midrule
+clean & Verified clean, \$0.00\\
+overcharge & Line overcharge, \$45.00\\
+tax\_error & Tax error, \$8.74\\
+subtotal\_mismatch & Subtotal error, \$50.00\\
+grandtotal\_error & Grand-total error (critical), \$50.00\\
+policy\_violation & Math clean; policy flag (software $>$\$500)\\
+meal\_over\_cap & Math clean; policy flag (meal $>$\$400)\\
+bulk\_hardware & Math clean; policy flag (hardware $>$\$1{,}000)\\
+consulting & Math clean; policy flag (dual approval $>$\$2{,}500)\\
+messy & Requires LLM extraction (0 lines offline)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Functional correctness.} The symbolic engine recovers exact overcharges with
+correct deltas (\$45.00, \$8.74, \$50.00) and raises a \emph{critical} finding for a
+grand-total mismatch (TC7), while treating sub-cent differences as rounding (TC6).
+
+\textbf{Grounding and citations.} Every finding carries a citation and formula;
+RAG findings carry a quoted clause. On a clean invoice the grounding score is
+$1.00$ (TC8).
+
+\textbf{Hallucination control.} Defense in depth: extraction copies verbatim; the
+symbolic engine is the arbiter; the correction gate rejects ungrounded values
+(confidence $0.00$, TC9); RAG findings are severity-capped and must quote policy; and
+the report only rewrites verified figures. The system flags for human review and
+never auto-approves.
+
+\textbf{Performance and cost.} The deterministic path runs in well under a second per
+invoice on CPU at zero marginal cost; LLM-assisted steps are local (no per-token
+cost), with prompt inputs bounded to fit the model context window.
+
+\section{Limitations}
+(1) Grid-less or scanned invoices require the LLM extraction path; offline, the
+deterministic parser returns no line items (TC5). (2) Offline RAG recall is reduced
+when the embedding model is unavailable (a hashing fallback keeps it functional, and
+hard violations still come from the rule engine). (3) LLM extraction quality is bounded
+by the local model. (4) Policy coverage is only as complete as the configured rules
+plus retrievable policy text.
+
+\section{Conclusion and Future Work}
+Axiom AI shows that a neuro-symbolic, multi-agent design delivers trustworthy,
+explainable invoice auditing: the LLM reads and explains while exact symbolic
+verification and a rule engine decide correctness. The system recovers real
+overcharges with line-level citations and passes a reproducible offline test suite
+(9/10, 1 known limitation, 0 failures). Future work includes stronger OCR for scanned
+documents, hybrid/re-ranked retrieval, per-agent model routing for hosted deployments,
+and learned anomaly detection over historical vendor behavior.
+
+\section*{Acknowledgment}
+Built with Next.js, FastAPI, Google ADK, Ollama, FAISS, and SymPy.
+
+\begin{thebibliography}{00}
+\bibitem{lewis2020} P. Lewis \textit{et al.}, ``Retrieval-augmented generation for knowledge-intensive NLP tasks,'' in \textit{Proc. NeurIPS}, 2020.
+\bibitem{meurer2017} A. Meurer \textit{et al.}, ``SymPy: symbolic computing in Python,'' \textit{PeerJ Computer Science}, vol.~3, p.~e103, 2017.
+\bibitem{johnson2019} J. Johnson, M. Douze, and H. J\'egou, ``Billion-scale similarity search with GPUs,'' \textit{IEEE Trans. Big Data}, vol.~7, no.~3, pp.~535--547, 2019.
+\bibitem{brown2020} T. Brown \textit{et al.}, ``Language models are few-shot learners,'' in \textit{Proc. NeurIPS}, 2020.
+\bibitem{wei2022} J. Wei \textit{et al.}, ``Chain-of-thought prompting elicits reasoning in large language models,'' in \textit{Proc. NeurIPS}, 2022.
+\bibitem{garcez2019} A. d'Avila Garcez \textit{et al.}, ``Neural-symbolic computing: An effective methodology for principled integration of machine learning and reasoning,'' \textit{arXiv:1905.06088}, 2019.
+\bibitem{touvron2023} H. Touvron \textit{et al.}, ``Llama 2: Open foundation and fine-tuned chat models,'' \textit{arXiv:2307.09288}, 2023.
+\end{thebibliography}
+
+\end{document}

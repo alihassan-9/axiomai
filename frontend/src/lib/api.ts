@@ -55,6 +55,13 @@ api.interceptors.response.use(undefined, async (error: AxiosError) => {
     }
     if (typeof window !== "undefined") window.location.href = "/auth/login";
   }
+  // An invited user still on a temporary password may only change it.
+  const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail;
+  // Also when the workspace requires two-factor sign-in and this user has not set it up.
+  if (error.response?.status === 403 && typeof window !== "undefined" && window.location.pathname !== "/settings"
+      && (detail === "Password change required" || detail === "Two-factor sign-in required")) {
+    window.location.href = "/settings";
+  }
   return Promise.reject(error);
 });
 
@@ -62,7 +69,12 @@ export function apiError(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const detail = (error.response?.data as { detail?: unknown })?.detail;
     if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) {
+      // FastAPI validation errors: [{loc: [...], msg: "..."}]
+      return detail.map((d: { loc?: unknown[]; msg?: string }) =>
+        `${(d.loc ?? []).filter((p) => p !== "body").join(".")}: ${d.msg ?? "invalid"}`).join("; ");
+    }
     if (error.response?.status) return `Request failed (${error.response.status})`;
   }
-  return "Network error — is the API running?";
+  return "Network error. Is the API running?";
 }

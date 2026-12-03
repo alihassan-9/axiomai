@@ -1,26 +1,32 @@
 "use client";
 
-// Authenticated layout: left sidebar + search topbar. Redirects to login when unauthenticated.
+// Authenticated layout: sidebar (a drawer on small screens) and the page column.
+// Redirects to login when unauthenticated.
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
-  ArrowRight, BarChart3, FileText, LayoutDashboard, LogOut,
-  Settings, Shield, ShieldCheck, Sparkles, Upload,
+  BarChart3, BookOpen, ClipboardCheck, FileText, Landmark, LayoutDashboard, LogOut, Menu,
+  Plug, Settings, Shield, ShieldCheck, Upload, X,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import type { Review } from "@/lib/types";
 import { useAuth } from "@/stores/auth";
 import { cn } from "@/lib/utils";
-import { Spinner } from "@/components/ui";
 import { Logo } from "@/components/logo";
 
 const MENU = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/upload", label: "Upload", icon: Upload },
   { href: "/audits", label: "Audits", icon: FileText },
-  { href: "/compliance", label: "Compliance", icon: ShieldCheck },
+  { href: "/reviews", label: "Reviews", icon: ClipboardCheck },
+  { href: "/compliance", label: "Policies", icon: ShieldCheck },
+  { href: "/finance", label: "Vendors & orders", icon: Landmark },
+  { href: "/accounting", label: "Accounting", icon: BookOpen },
   { href: "/reports", label: "Reports", icon: BarChart3 },
 ];
 const GENERAL = [
+  { href: "/integrations", label: "Integrations", icon: Plug, adminOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/admin", label: "Admin", icon: Shield, adminOnly: true },
 ];
@@ -33,6 +39,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, loading, hydrate, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const [open, setOpen] = useState(false);
+  // How many invoices are waiting for a person, shown next to "Reviews".
+  const waiting = useQuery({
+    queryKey: ["reviews-waiting"],
+    enabled: !!user,
+    queryFn: async () => (await api.get<Review[]>("/reviews?status_filter=pending")).data.length,
+    refetchInterval: 30000,
+  });
 
   useEffect(() => {
     void hydrate();
@@ -44,88 +58,106 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-5"
-        style={{ background: "radial-gradient(120% 90% at 50% 0%, #eef0f5 0%, #f5f6f8 60%, #ffffff 100%)" }}>
-        <div className="animate-pulse">
-          <Logo size="h-16 w-16" showText={false} priority />
+      <div role="status" className="flex min-h-screen flex-col items-center justify-center gap-6">
+        <Logo size="h-12 w-12" showText={false} priority />
+        <div className="h-1 w-36 overflow-hidden rounded-full bg-brand-200/80">
+          <div className="loader-sweep h-full w-2/5 rounded-full bg-gradient-to-r from-accent-400 to-brand-950" />
         </div>
-        <div className="flex items-center gap-2 text-sm font-medium text-zinc-400">
-          <Spinner className="h-4 w-4" /> Loading your workspace…
-        </div>
+        <p className="text-sm text-brand-500">Loading your workspace</p>
       </div>
     );
   }
 
   const NavLink = ({ href, label, icon: Icon }: { href: string; label: string; icon: React.ElementType }) => {
-    const active = pathname.startsWith(href);
+    const active = pathname === href || pathname.startsWith(`${href}/`) || (href === "/audits" && pathname.startsWith("/audit/"));
     return (
       <Link
         href={href}
+        onClick={() => setOpen(false)}
+        aria-current={active ? "page" : undefined}
         className={cn(
-          "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all",
+          "group flex items-center gap-3 rounded-xl border px-3 py-2.5 text-[15px] transition-all duration-300",
           active
-            ? "bg-gradient-to-r from-brand-600 to-brand-800 text-white shadow-lg shadow-brand-700/25"
-            : "text-zinc-500 hover:bg-zinc-100/80 hover:text-brand-900",
+            ? "border-transparent bg-accent-500 font-medium text-brand-950 shadow-[0_6px_16px_-8px_rgba(120,160,0,0.7)]"
+            : "border-transparent text-brand-600 hover:bg-white/80 hover:text-brand-900",
         )}
       >
-        <Icon className={cn("h-[18px] w-[18px] transition-colors", active ? "text-white" : "text-zinc-400 group-hover:text-brand-600")} />
-        {label}
+        <Icon className={cn("h-[18px] w-[18px] transition-colors", active ? "text-brand-950" : "text-brand-400 group-hover:text-brand-700")} strokeWidth={1.8} />
+        <span className="flex-1">{label}</span>
+        {href === "/reviews" && !!waiting.data && (
+          <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", active ? "bg-brand-950 text-accent-400" : "bg-brand-950 text-white")}
+            aria-label={`${waiting.data} waiting for review`}>
+            {waiting.data}
+          </span>
+        )}
       </Link>
     );
   };
 
+  const sidebar = (
+    <div className="flex h-full flex-col px-4 py-5">
+      <div className="flex items-center justify-between px-1">
+        <Link href="/dashboard" onClick={() => setOpen(false)}><Logo priority /></Link>
+        <button type="button" onClick={() => setOpen(false)} aria-label="Close menu"
+          className="rounded-lg p-1.5 text-brand-500 hover:bg-brand-100 lg:hidden">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      <Link href="/upload" onClick={() => setOpen(false)}
+        className="btn-ember mt-6 px-4 py-3 text-sm">
+        <Upload className="h-4 w-4" /> Upload invoices
+      </Link>
+
+      <nav className="no-scrollbar mt-6 flex-1 space-y-1 overflow-y-auto">
+        {MENU.map((item) => <NavLink key={item.href} {...item} />)}
+        <div className="mx-3 my-4 h-px bg-brand-200/70" />
+        {GENERAL.filter((i) => !i.adminOnly || user.role === "admin").map((item) => <NavLink key={item.href} {...item} />)}
+      </nav>
+
+      <div className="mt-4 flex items-center gap-3 rounded-2xl border border-black/[0.06] bg-white p-2.5">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-900 text-xs font-semibold text-white">
+          {initials(user.full_name || user.email)}
+        </div>
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="truncate text-sm font-medium text-brand-900">{user.full_name || user.email}</div>
+          <div className="truncate text-xs capitalize text-brand-500">{user.role}</div>
+        </div>
+        <button type="button" aria-label="Log out" title="Log out"
+          onClick={() => void logout().then(() => router.replace("/"))}
+          className="rounded-lg p-2 text-brand-400 transition-colors hover:bg-red-50 hover:text-red-600">
+          <LogOut className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex min-h-screen">
-      {/* Sidebar */}
-      <aside className="fixed inset-y-0 flex w-64 flex-col border-r border-zinc-200/60 bg-gradient-to-b from-white to-zinc-50/40 px-4 py-5 shadow-[1px_0_30px_-20px_rgba(20,18,45,0.25)]">
-        <Link href="/dashboard" className="block px-1">
-          <Logo priority />
-        </Link>
-
-        <nav className="mt-7 flex-1 space-y-1">
-          <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">Menu</div>
-          {MENU.map((item) => <NavLink key={item.href} {...item} />)}
-          <div className="px-3 pb-2 pt-5 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">General</div>
-          {GENERAL.filter((i) => !i.adminOnly || user.role === "admin").map((item) => <NavLink key={item.href} {...item} />)}
-          <button
-            onClick={() => void logout().then(() => router.replace("/"))}
-            className="group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-zinc-500 transition-colors hover:bg-red-50 hover:text-red-600"
-          >
-            <LogOut className="h-[18px] w-[18px] text-zinc-400 transition-colors group-hover:text-red-500" /> Logout
-          </button>
-        </nav>
-
-        {/* Bottom promo card */}
-        <Link
-          href="/upload"
-          className="mt-4 block overflow-hidden rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 p-4 text-white shadow-[0_18px_40px_-22px_rgba(36,38,47,0.6)] transition-transform hover:scale-[1.02]"
-        >
-          <div className="flex items-center gap-1.5 text-sm font-semibold">
-            <Sparkles className="h-4 w-4 text-white/80" /> New audit
-          </div>
-          <p className="mt-1 text-[11px] leading-relaxed text-white/70">Upload an invoice and catch errors instantly.</p>
-          <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold backdrop-blur">
-            Open assistant <ArrowRight className="h-3.5 w-3.5" />
-          </span>
-        </Link>
-
-        {/* User identity */}
-        <div className="mt-3 flex items-center gap-2.5 rounded-2xl border border-zinc-200/70 bg-white p-2 shadow-sm">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-400 to-brand-600 text-[11px] font-bold text-white">
-            {initials(user.full_name || user.email)}
-          </div>
-          <div className="min-w-0 leading-tight">
-            <div className="truncate text-xs font-semibold text-brand-900">{user.full_name || user.email}</div>
-            <div className="truncate text-[10px] text-zinc-400">{user.email}</div>
-          </div>
+      {/* Sidebar: fixed on large screens, a drawer below */}
+      <aside className="fixed inset-y-3 left-3 z-30 hidden w-64 rounded-[26px] border border-black/[0.06] bg-[#f6f6f3]/90 shadow-[0_20px_50px_-35px_rgba(22,22,22,0.4)] backdrop-blur-xl lg:block">{sidebar}</aside>
+      {open && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-brand-950/30 backdrop-blur-sm" onClick={() => setOpen(false)} />
+          <aside className="rise absolute inset-y-0 left-0 w-72 bg-[#f6f6f3] shadow-2xl">{sidebar}</aside>
         </div>
-      </aside>
+      )}
 
-      {/* Main column */}
-      <main className="ml-64 flex-1 px-6 py-6"
-        style={{ background: "radial-gradient(120% 55% at 50% 0%, #dfe3ed 0%, #e9ebf2 35%, #f2f3f7 100%)" }}>
-        {children}
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col lg:ml-[17rem]">
+        {/* Top bar on small screens */}
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-black/[0.06] bg-white/85 px-4 py-3 backdrop-blur-xl lg:hidden">
+          <button type="button" onClick={() => setOpen(true)} aria-label="Open menu"
+            className="rounded-lg p-2 text-brand-600 hover:bg-brand-100">
+            <Menu className="h-5 w-5" />
+          </button>
+          <Logo />
+          <Link href="/upload" aria-label="Upload invoices" className="rounded-lg p-2 text-brand-600 hover:bg-brand-100">
+            <Upload className="h-5 w-5" />
+          </Link>
+        </header>
+
+        <main key={pathname} className="rise mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-10 lg:py-10">{children}</main>
+      </div>
     </div>
   );
 }
@@ -134,15 +166,13 @@ export function PageHeader({ title, accent, subtitle, action }: {
   title: string; accent?: string; subtitle?: string; action?: React.ReactNode;
 }) {
   return (
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-brand-900 sm:text-3xl">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="display text-4xl sm:text-[2.75rem]">
           {title}
-          {accent && (
-            <>{" "}<span className="font-serif text-[1.2em] font-normal italic text-brand-500">{accent}</span></>
-          )}
+          {accent && <>{" "}<span className="muted">{accent}</span></>}
         </h1>
-        {subtitle && <p className="mt-1.5 text-sm text-zinc-500">{subtitle}</p>}
+        {subtitle && <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-brand-500">{subtitle}</p>}
       </div>
       {action}
     </div>

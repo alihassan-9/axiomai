@@ -1,0 +1,41 @@
+# Server limits against slow-connection attacks (slowloris): a client must send its headers
+# within 10s and its body within 5 minutes (a 25 MB upload on a slow line), idle connections close
+# after 2 minutes, and headers are capped at 16 KB. No write timeout: audit progress is streamed.
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 5m
+			idle 2m
+		}
+		max_header_size 16KB
+	}
+}
+
+# Public entry point. Caddy obtains and renews the HTTPS certificate automatically
+# (point APP_DOMAIN's DNS A record at this server first) and redirects HTTP to HTTPS.
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	# Uploads are capped by the API at MAX_UPLOAD_MB (25 MB); allow a little overhead.
+	request_body {
+		max_size 30MB
+	}
+
+	# The API directly (no extra hop through the web server); streaming audit progress
+	# (server-sent events) is passed through as it arrives.
+	handle /api/* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

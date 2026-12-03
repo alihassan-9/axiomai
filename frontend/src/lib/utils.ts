@@ -5,13 +5,19 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatMoney(value: number | null | undefined, currency = "USD"): string {
-  if (value === null || value === undefined) return "—";
-  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
+export function formatMoney(value: number | null | undefined, currency?: string | null): string {
+  if (value === null || value === undefined) return "N/A";
+  const code = (currency || "USD").toUpperCase();
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: code }).format(value);
+  } catch {
+    // Unknown or malformed currency code from an extraction: show the number, never crash.
+    return `${value.toFixed(2)} ${currency ?? ""}`.trim();
+  }
 }
 
 export function formatDate(value: string | null | undefined): string {
-  if (!value) return "—";
+  if (!value) return "N/A";
   return new Date(value).toLocaleString("en-US", {
     year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
   });

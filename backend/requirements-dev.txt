@@ -1,0 +1,5 @@
+# Test and lint tooling (not needed at runtime).
+-r requirements.txt
+pytest==9.2.0
+ruff==0.15.17
+aiosqlite==0.22.1  # in-memory SQLite for API and persistence tests

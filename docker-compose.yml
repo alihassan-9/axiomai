@@ -59,6 +59,9 @@ services:
       S3_SECRET_KEY: minioadmin
       OLLAMA_BASE_URL: http://ollama:11434
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-change-me}
+      # API and worker must share these (same anchor); empty is allowed only in development.
+      DATA_ENCRYPTION_KEYS: ${DATA_ENCRYPTION_KEYS:-}
+      AUDIT_LOG_HMAC_KEY: ${AUDIT_LOG_HMAC_KEY:-}
       CORS_ORIGINS: http://localhost:3000
       VECTOR_STORE_DIR: /srv/storage/vector_store
       ENVIRONMENT: development

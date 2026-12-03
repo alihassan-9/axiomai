@@ -1,8 +1,8 @@
 FROM python:3.11-slim AS base
 
-# Tesseract + poppler for OCR of scanned invoices.
+# Tesseract (English and Arabic language packs) + poppler for OCR of scanned invoices.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    tesseract-ocr poppler-utils libpq5 curl \
+    tesseract-ocr tesseract-ocr-ara poppler-utils libpq5 curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /srv

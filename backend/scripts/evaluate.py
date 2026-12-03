@@ -5,7 +5,7 @@ engine) over the demo dataset plus targeted unit checks, compares each result to
 an expected value, and writes a pass/fail table to
 ``submission/05_Prompts_and_Evaluation/expected_vs_actual_results.{csv,md}``.
 
-Fully offline and reproducible — no LLM/Ollama or database required, because the
+Fully offline and reproducible - no LLM/Ollama or database required, because the
 *correctness* of an audit comes from the symbolic engine, not the model. Cases
 that depend on the LLM (e.g. the messy-layout extraction) are reported as
 KNOWN-LIMITATION rather than silently passing.
@@ -56,7 +56,7 @@ def _severe(findings: list[dict]) -> list[dict]:
 
 clean = _parse("clean_invoice")
 f, savings = audit_invoice(clean["invoice"])
-record("TC1", "Clean invoice — arithmetic correct", "Symbolic math audit",
+record("TC1", "Clean invoice - arithmetic correct", "Symbolic math audit",
        "clean_invoice.pdf", "0 discrepancies, $0.00 overcharge",
        f"{len(_severe(f))} discrepancies, ${savings:.2f} overcharge")
 
@@ -95,14 +95,14 @@ record("TC5", "Messy free-text layout (no table grid)", "Extraction (LLM fallbac
 
 # ---------------------------------------------------------------- targeted unit checks
 
-# TC6 — sub-cent difference is rounding, not an error (tolerance = $0.01).
+# TC6 - sub-cent difference is rounding, not an error (tolerance = $0.01).
 inv = {"line_items": [{"description": "x", "quantity": 1, "unit_price": 100.00, "line_total": 100.005}],
        "subtotal": 100.005, "tax_rate": None, "tax_amount": None, "grand_total": 100.005}
 f, _ = audit_invoice(inv)
 record("TC6", "Rounding tolerance (<= $0.01 ignored)", "Symbolic math audit",
        "1x100.00 stated 100.005", "0 discrepancies", f"{len(_severe(f))} discrepancies")
 
-# TC7 — grand_total != subtotal + tax raises a CRITICAL finding with exact delta.
+# TC7 - grand_total != subtotal + tax raises a CRITICAL finding with exact delta.
 inv = {"line_items": [{"description": "x", "quantity": 1, "unit_price": 100.00, "line_total": 100.00}],
        "subtotal": 100.00, "tax_rate": 0.0, "tax_amount": 0.00, "grand_total": 120.00}
 f, savings = audit_invoice(inv)
@@ -113,13 +113,13 @@ record("TC7", "Grand-total mismatch (100 vs billed 120)", "Symbolic math audit",
        "subtotal 100 + tax 0, total 120",
        "critical finding, delta +20.00, $20.00 overcharge", tc7_actual)
 
-# TC8 — grounding: every number in the clean invoice appears in the source text.
+# TC8 - grounding: every number in the clean invoice appears in the source text.
 conf = _grounding_confidence(clean["invoice"], clean["text"])
 record("TC8", "Source grounding of extracted numbers", "Grounding confidence score",
        "clean_invoice.pdf", "confidence >= 0.90",
        f"confidence {conf:.2f}", status="PASS" if conf >= 0.90 else "FAIL")
 
-# TC9 — hallucination guard: fabricated values absent from the source score LOW
+# TC9 - hallucination guard: fabricated values absent from the source score LOW
 # (vs 1.00 for the real extraction in TC8). This is exactly the gate the
 # Correction agent uses to REJECT invented "fixes" that aren't in the document.
 fabricated = {"line_items": [{"description": "x", "quantity": 3, "unit_price": 7777.01, "line_total": 8421.77}],
@@ -131,7 +131,7 @@ record("TC9", "Hallucination guard rejects ungrounded values", "Grounding gate (
        f"confidence {conf_fab:.2f} -> {'rejected' if conf_fab < 0.50 else 'accepted'}",
        status="PASS" if conf_fab < 0.50 else "FAIL")
 
-# TC10 — invoice-level rule with a `when` guard (meal cap by vendor).
+# TC10 - invoice-level rule with a `when` guard (meal cap by vendor).
 rule = {"field": "grand_total", "operator": "gt", "value": 400,
         "when": {"vendor": taxc["invoice"].get("vendor", "")},
         "severity": "medium", "message": "Total exceeds $400 meal-event cap"}
@@ -146,7 +146,7 @@ passed = sum(1 for r in results if r["Status"] == "PASS")
 limits = sum(1 for r in results if r["Status"] == "KNOWN-LIMITATION")
 failed = sum(1 for r in results if r["Status"] == "FAIL")
 
-print(f"\nAxiom AI — Evaluation ({len(results)} cases)\n" + "=" * 60)
+print(f"\nAxiom AI: Evaluation ({len(results)} cases)\n" + "=" * 60)
 for r in results:
     print(f"[{r['Status']:>16}] {r['TC']}  {r['Scenario']}")
     print(f"                   expected: {r['Expected']}")

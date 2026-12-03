@@ -18,14 +18,18 @@ coverage/
 *.tsbuildinfo
 .eslintcache
 
-Env & secrets
+# Env & secrets
 .env
 .env.*
 !.env.example
 !backend/.env.example
 !frontend/.env.example
+!deploy/.env.production.example
+!frontend/.env.local.example
 
 # Data / artifacts
+# Real customer invoices and their labels (scripts/evaluate_real.py) are confidential.
+real_invoices/
 data/
 storage/
 *.faiss
@@ -42,3 +46,4 @@ Thumbs.db
 CLAUDE.md
 AGENTS.md
 .claude/
+.next-*/

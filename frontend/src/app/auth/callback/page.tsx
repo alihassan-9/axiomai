@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import { supabase } from "@/utils/supabase/client";
 import { apiError, saveTokens } from "@/lib/api";
-import { useAuth } from "@/stores/auth";
+import { MFA_KEY, useAuth } from "@/stores/auth";
 import type { TokenPair } from "@/lib/types";
 import { Spinner } from "@/components/ui";
 
@@ -23,6 +23,12 @@ export default function AuthCallback() {
       done = true;
       try {
         const { data } = await axios.post<TokenPair>("/api/v1/auth/oauth", { access_token: accessToken });
+        if (data.mfa_required && data.mfa_token) {
+          // Google proved who you are; the authenticator code is still required.
+          sessionStorage.setItem(MFA_KEY, data.mfa_token);
+          router.replace("/auth/login?step=code");
+          return;
+        }
         saveTokens(data);
         await hydrate();
         router.replace("/dashboard");
@@ -57,7 +63,7 @@ export default function AuthCallback() {
   }, [router, hydrate]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f5f6f8] px-4 text-center">
+    <div className="flex min-h-screen items-center justify-center px-4 text-center">
       {error ? (
         <div className="max-w-md">
           <p className="text-sm font-medium text-red-600">{error}</p>
@@ -66,7 +72,7 @@ export default function AuthCallback() {
           </Link>
         </div>
       ) : (
-        <div className="flex flex-col items-center gap-3 text-zinc-500">
+        <div className="flex flex-col items-center gap-3 text-brand-500">
           <Spinner className="h-6 w-6" />
           <p className="text-sm">Finishing sign-in…</p>
         </div>

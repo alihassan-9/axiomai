@@ -2,7 +2,7 @@
 
 Chunks are embedded via Ollama (bge-m3). When the embedding service is down we
 fall back to a deterministic hashing embedder so indexing/retrieval still works
-(with reduced semantic quality) — the deterministic rule engine remains the
+(with reduced semantic quality) - the deterministic rule engine remains the
 source of truth for hard compliance violations either way.
 """
 import hashlib
@@ -14,12 +14,19 @@ import threading
 from dataclasses import dataclass, field
 
 import numpy as np
+import structlog
+from filelock import FileLock
 
 from app.ai import llm
 from app.core.config import settings
 
 _DIM_FALLBACK = 512
+# Two locks: the thread lock orders threads of this process, the file lock orders the
+# API process and the Celery workers, which share the index directory. Reads take the
+# file lock too, because the index and its chunk list are replaced as two renames.
 _lock = threading.Lock()
+LOCK_TIMEOUT_SECONDS = 120
+log = structlog.get_logger(__name__)
 
 
 @dataclass
@@ -41,11 +48,24 @@ def _hash_embed(text: str, dim: int = _DIM_FALLBACK) -> list[float]:
     return (vec / norm).tolist()
 
 
-def _embed(texts: list[str]) -> tuple[np.ndarray, str]:
-    vectors = llm.embed(texts)
-    if vectors is not None:
-        return np.asarray(vectors, dtype=np.float32), "bge-m3"
-    return np.asarray([_hash_embed(t) for t in texts], dtype=np.float32), "hash-fallback"
+HASH_METHOD = "hash-fallback"
+MODEL_METHOD = "bge-m3"
+
+
+def _embed(texts: list[str], method: str | None = None) -> tuple[np.ndarray, str]:
+    """Embed with the model when reachable, else the hash fallback.
+
+    ``method=HASH_METHOD`` forces the hash embedder, so a query can always be
+    embedded the same way as an index built offline."""
+    if method != HASH_METHOD:
+        vectors = llm.embed(texts)
+        if vectors is not None:
+            return np.asarray(vectors, dtype=np.float32), MODEL_METHOD
+    return np.asarray([_hash_embed(t) for t in texts], dtype=np.float32), HASH_METHOD
+
+
+def _index_method(chunks: list[dict]) -> str | None:
+    return chunks[0].get("method") if chunks else None
 
 
 def chunk_text(text: str, chunk_size: int = 400, overlap: int = 60) -> list[str]:
@@ -73,6 +93,7 @@ class OrgVectorStore:
         os.makedirs(self._dir, exist_ok=True)
         self._index_path = os.path.join(self._dir, "index.faiss")
         self._meta_path = os.path.join(self._dir, "chunks.json")
+        self._file_lock = FileLock(os.path.join(self._dir, ".index.lock"), timeout=LOCK_TIMEOUT_SECONDS)
 
     def _load(self):
         import faiss
@@ -91,27 +112,45 @@ class OrgVectorStore:
         texts = chunk_text(text)
         if not texts:
             return 0
-        vectors, method = _embed(texts)
-        faiss.normalize_L2(vectors)
-        with _lock:
+        new_chunks = [{"doc_id": doc_id, "text": t} for t in texts]
+        with _lock, self._file_lock:
             index, chunks = self._load()
-            if index is not None and index.d != vectors.shape[1]:
-                # Embedding backend changed dimension — rebuild from scratch.
-                index, chunks = None, []
-            if index is None:
-                index = faiss.IndexFlatIP(vectors.shape[1])
-            index.add(vectors)
-            chunks.extend({"doc_id": doc_id, "text": t, "method": method} for t in texts)
-            faiss.write_index(index, self._index_path)
-            with open(self._meta_path, "w", encoding="utf-8") as fh:
-                json.dump(chunks, fh)
+            existing_method = _index_method(chunks)
+            vectors, method = _embed(texts)
+            if existing_method is not None and existing_method != method:
+                # Embedding backend changed (e.g. Ollama came up or went down). Re-embed
+                # every existing chunk with the same backend instead of dropping them.
+                log.warning("vector_index_reembedding", org_id=self.org_id,
+                            old_method=existing_method, new_method=method, chunks=len(chunks))
+                all_chunks = [{"doc_id": c["doc_id"], "text": c["text"]} for c in chunks] + new_chunks
+                vectors, method = _embed([c["text"] for c in all_chunks], method=method)
+            else:
+                all_chunks = [{"doc_id": c["doc_id"], "text": c["text"]} for c in chunks] + new_chunks
+                if chunks:
+                    old_vectors = index.reconstruct_n(0, index.ntotal)
+                    faiss.normalize_L2(vectors)
+                    vectors = np.vstack([old_vectors, vectors])
+            self._write(vectors, [dict(c, method=method) for c in all_chunks])
         return len(texts)
+
+    def _write(self, vectors: np.ndarray, chunks: list[dict]) -> None:
+        """Write index and metadata atomically (temp file + rename), so a crash never
+        leaves an index that disagrees with its chunk list."""
+        import faiss
+        faiss.normalize_L2(vectors)
+        index = faiss.IndexFlatIP(vectors.shape[1])
+        index.add(vectors)
+        tmp_index, tmp_meta = self._index_path + ".tmp", self._meta_path + ".tmp"
+        faiss.write_index(index, tmp_index)
+        with open(tmp_meta, "w", encoding="utf-8") as fh:
+            json.dump(chunks, fh)
+        os.replace(tmp_index, self._index_path)
+        os.replace(tmp_meta, self._meta_path)
 
     def remove_document(self, doc_id: str) -> None:
         """Rebuild the index without the given document's chunks (soft-delete support)."""
-        import faiss
-        with _lock:
-            _, chunks = self._load()
+        with _lock, self._file_lock:
+            index, chunks = self._load()
             kept = [c for c in chunks if c["doc_id"] != doc_id]
             if len(kept) == len(chunks):
                 return
@@ -120,22 +159,23 @@ class OrgVectorStore:
                     if os.path.exists(path):
                         os.remove(path)
                 return
-            vectors, _ = _embed([c["text"] for c in kept])
-            faiss.normalize_L2(vectors)
-            index = faiss.IndexFlatIP(vectors.shape[1])
-            index.add(vectors)
-            faiss.write_index(index, self._index_path)
-            with open(self._meta_path, "w", encoding="utf-8") as fh:
-                json.dump(kept, fh)
+            keep_ids = [i for i, c in enumerate(chunks) if c["doc_id"] != doc_id]
+            vectors = np.vstack([index.reconstruct(i) for i in keep_ids]).astype(np.float32)
+            self._write(vectors, kept)  # stored vectors reused: no re-embedding needed
 
     def search(self, query: str, k: int = 5) -> list[Chunk]:
+        if not os.path.exists(self._index_path):
+            return []  # no policy document indexed: skip the lock, the disk and FAISS
         import faiss
-        with _lock:
+        with _lock, self._file_lock:
             index, chunks = self._load()
         if index is None or not chunks:
             return []
-        vector, _ = _embed([query])
+        # Embed the query the same way the index was built.
+        vector, method = _embed([query], method=_index_method(chunks))
         if vector.shape[1] != index.d:
+            log.warning("vector_search_backend_unavailable", org_id=self.org_id,
+                        index_method=_index_method(chunks), query_method=method)
             return []
         faiss.normalize_L2(vector)
         _, ids = index.search(vector, min(k, len(chunks)))
